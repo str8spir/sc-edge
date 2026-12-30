@@ -6,6 +6,8 @@
 use super::dictate::{Words, Writer};
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::Arc;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
@@ -32,6 +34,8 @@ pub struct Parakeet {
     to: Sender<Message>,
     from: Receiver<(u32, Words)>,
     turn: u32,
+    /// Its files are there but do not work: the commands' recogniser is the one to ask.
+    broken: Arc<AtomicBool>,
 }
 
 /// SherpaOnnxOfflineRecognizerConfig of version 2.0.4 as plain bytes, zero where nothing is said. The places
@@ -217,11 +221,23 @@ impl Parakeet {
         }
         let (to, inbox) = channel();
         let (outbox, from) = channel();
+        let broken = Arc::new(AtomicBool::new(false));
+        let tell = broken.clone();
         std::thread::spawn(move || match load(&folder) {
-            Ok(calls) => run(calls, folder, inbox, outbox, say),
-            Err(e) => say(format!("Typing by voice is off: {e}")),
+            Ok(calls) => run(calls, folder, inbox, outbox, |e| {
+                tell.store(true, Relaxed);
+                say(e);
+            }),
+            Err(e) => {
+                tell.store(true, Relaxed);
+                say(format!("Typing by voice is off: {e}"));
+            }
         });
-        Some(Parakeet { to, from, turn: 0 })
+        Some(Parakeet { to, from, turn: 0, broken })
+    }
+
+    pub fn broken(&self) -> bool {
+        self.broken.load(Relaxed)
     }
 
     /// The names it listens for, your own among them.

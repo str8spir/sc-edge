@@ -13,6 +13,7 @@ Required Notice: Copyright m1ndgames (https://github.com/m1ndgames/sc-api)
 | Vosk and its English model (downloaded by you, not included) | Alpha Cephei | Apache 2.0 |
 | NVIDIA Parakeet TDT 0.6B v2 model (downloaded by you, not included) | NVIDIA, as prepared by sherpa-onnx | CC BY 4.0 |
 | sherpa-onnx (downloaded by you, not included) | k2-fsa | Apache 2.0 |
+| `voices/*.bin`: co-pilot lines | Made offline with the [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) text-to-speech model (the model is not included). Sarah, Emma, George and Michael are its stock voices, not recordings of real people. | Kokoro-82M is Apache 2.0 |
 | `fonts/` | B612, Bebas Neue, Inter | SIL Open Font License, files in `fonts/` |
 | `tests/data/*.log` | PetitCastor/inventory-tracker, names and ids replaced | MIT, `tests/data/LICENSE-inventory-tracker.txt` |
 | `src/tables.rs`, `src/arms.rs` | Game data as published by community tools (scunpacked) | Game data belongs to Cloud Imperium Games |

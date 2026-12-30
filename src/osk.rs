@@ -111,9 +111,10 @@ impl Keyboard {
         let Some((key, shift)) = self.out.front().copied().and_then(code) else { return Vec::new() };
         let since = *self.since.get_or_insert(t);
         if t - since >= DOWN + UP {
+            // Nothing down for this turn, however late it is: or two of the same letter would be one long press.
             self.out.pop_front();
             self.since = None;
-            return self.writing(t);
+            return Vec::new();
         }
         // Shift first, and it goes up with the letter.
         if t - since < DOWN { shift.then_some(SHIFT).into_iter().chain([(key, false)]).collect() } else { Vec::new() }
@@ -227,6 +228,10 @@ mod tests {
 
     /// What a game would have in its box after these turns.
     fn box_after(k: &mut Keyboard, from: f64, secs: f64, input: &Input) -> String {
+        box_with(k, from, secs, input, 0.004)
+    }
+
+    fn box_with(k: &mut Keyboard, from: f64, secs: f64, input: &Input, turn: f64) -> String {
         let (mut text, mut was, mut t) = (String::new(), Vec::new(), from);
         while t < from + secs {
             let keys = k.step(t, input, true);
@@ -235,7 +240,7 @@ mod tests {
                 if c == '\u{8}' { text.pop(); } else { text.push(c); }
             }
             was = keys;
-            t += 0.004;
+            t += turn;
         }
         text
     }
@@ -261,6 +266,14 @@ mod tests {
             was = down;
         }
         assert_eq!((backs, k.spoken()), (2, (false, false)));
+        // A PC busy with the game: turns of any length, and no letter lost.
+        for turn in [0.001, 0.015, 0.021, 0.036, 0.05, 0.2] {
+            k.step(6.9, &idle, false);
+            k.step(6.95, &idle, true);
+            k.write("Hello 100 ship");
+            assert_eq!(box_with(&mut k, 7.0, turn * 50.0 + 1.5, &idle, turn), "Hello 100 ship", "{turn}");
+        }
+        k.step(7.9, &idle, false);
         // Closing drops what is still on its way.
         k.write("never mind");
         k.step(8.0, &idle, false);

@@ -153,7 +153,8 @@ macro_rules! designs {
         const TESTED: &[&str] = &[$($name),*];
     };
 }
-designs!(strip_keeps_its_height "strip", compact_keeps_its_height "compact", ring_keeps_its_height "ring", rails_keeps_its_height "rails");
+designs!(strip_keeps_its_height "strip", compact_keeps_its_height "compact", ring_keeps_its_height "ring", rails_keeps_its_height "rails", keys_keeps_its_height "keys", orbit_keeps_its_height "orbit",
+    core_keeps_its_height "core", cluster_keeps_its_height "cluster", line_keeps_its_height "line");
 
 #[test]
 fn every_design_is_tested_and_found_by_its_name() {
@@ -161,6 +162,52 @@ fn every_design_is_tested_and_found_by_its_name() {
         assert!(TESTED.contains(&name), "{name} has no test here");
         assert_eq!(draw::Design::named(name), design);
     }
+}
+
+/// Taken apart, no part is cut off, and each stands still: its picture is as large in one situation as in the next,
+/// as its window is held by the middle of it.
+#[test]
+fn every_part_is_whole_and_stands_still() {
+    std::thread::scope(|all| {
+        for (name, design) in DESIGNS {
+            all.spawn(move || {
+                let mut fonts = Fonts::load().unwrap();
+                fonts.design = design;
+                let mut bad = Vec::new();
+                for detail in [Detail::Quiet, Detail::Compact, Detail::Full] {
+                    fonts.detail = detail;
+                    let mut sizes: [Option<(usize, usize)>; 4] = [None; 4];
+                    for (case, context, tags, held) in CASES {
+                        let still = panel(context, tags, held, 0);
+                        let mut lit = still.clone();
+                        (lit.down, lit.long) = (bit("cross") | bit("up") | bit("l1"), bit("up"));
+                        for (hand, p) in [("still", still), ("lit", lit)] {
+                            let mut p = p;
+                            mark(&mut p, &news()[9].1);
+                            fonts.maker = if context == Context::Ship { draw::maker("DRAK_Cutter") } else { None };
+                            for (n, pic) in draw::apart(&fonts, &p, 0.5, 1600.0).iter().enumerate() {
+                                let Some(pic) = pic else { continue };
+                                let what = format!("{name} {detail:?}, {case}, {hand}, {}", draw::PARTS[n]);
+                                // The rails' smoke and the first design's ground may reach the edge; words may not.
+                                let edge = (0..pic.h).flat_map(|y| [(0, y), (pic.w - 1, y)]).chain((0..pic.w).flat_map(|x| [(x, 0), (x, pic.h - 1)]));
+                                let cut = edge.filter(|&(x, y)| alpha(pic, x, y) > 200).count();
+                                if cut > 0 {
+                                    bad.push(format!("{what}: {cut} pixels cut off, {} x {}", pic.w, pic.h));
+                                }
+                                let first = *sizes[n].get_or_insert((pic.w, pic.h));
+                                // A hand's box never moves; what is in the middle may be higher or lower in another mode.
+                                let same = if n == draw::LEFT || n == draw::RIGHT { (pic.w, pic.h) == first } else { pic.w == first.0 };
+                                if !same {
+                                    bad.push(format!("{what}: {} x {}, not {first:?}", pic.w, pic.h));
+                                }
+                            }
+                        }
+                    }
+                }
+                assert!(bad.is_empty(), "{}:\n{}", bad.len(), bad[..bad.len().min(12)].join("\n"));
+            });
+        }
+    });
 }
 
 #[test]

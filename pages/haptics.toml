@@ -111,6 +111,28 @@ unit = "%"
 base = "steps"
 
 [[section.control]]
+key = "landing"
+type = "slider"
+label = "Landing ticks"
+help = "Below 150 metres the grips tick like a parking sensor, quicker the nearer the ground is. Hovering is silent. 0 is off."
+default = 100
+max = 200
+step = 5
+unit = "%"
+test = "Landing: ticks"
+
+[[section.control]]
+key = "body"
+type = "slider"
+label = "Your heart and breath"
+help = "Your real heart rate from the game once you run out of breath, and heavier breathing with little oxygen. 0 is off; the heartbeat when you are hurt stays with Warnings."
+default = 100
+max = 200
+step = 5
+unit = "%"
+test = "Out of breath: heartbeat"
+
+[[section.control]]
 key = "tractor"
 type = "slider"
 label = "Tractor beam"

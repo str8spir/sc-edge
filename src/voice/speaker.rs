@@ -39,7 +39,15 @@ impl Speaker {
         if part.is_empty() {
             return None;
         }
-        let id = devices().iter().position(|n| n.to_lowercase().contains(&part))? as u32;
+        Self::on(devices().iter().position(|n| n.to_lowercase().contains(&part))? as u32)
+    }
+
+    /// Where Windows plays everything else at this moment.
+    fn usual() -> Option<Self> {
+        Self::on(WAVE_MAPPER)
+    }
+
+    fn on(id: u32) -> Option<Self> {
         let format = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: 48_000, nAvgBytesPerSec: 96_000, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
         let mut at: HWAVEOUT = unsafe { std::mem::zeroed() };
         let ok = unsafe { waveOutOpen(&mut at, id, &format, 0, 0, CALLBACK_NULL) } == 0;
@@ -71,6 +79,35 @@ impl Speaker {
             }
         }
         self.playing.push_back(p);
+    }
+}
+
+/// The co-pilot's words on your usual speakers or headset, on a thread of its own: opening those can take a while.
+pub struct Talker(std::sync::mpsc::Sender<Vec<i16>>);
+
+impl Talker {
+    pub fn start() -> Talker {
+        let (to, words) = std::sync::mpsc::channel::<Vec<i16>>();
+        std::thread::spawn(move || {
+            let mut next = words.recv().ok();
+            while let Some(line) = next.take() {
+                // Opened for each line: the device may be another one by now. Dropped, it falls silent.
+                if let Some(mut at) = Speaker::usual() {
+                    at.send(line);
+                    while !at.playing.is_empty() && next.is_none() {
+                        next = words.recv_timeout(std::time::Duration::from_millis(20)).ok();
+                        at.tidy();
+                    }
+                }
+                next = next.or_else(|| words.recv().ok());
+            }
+        });
+        Talker(to)
+    }
+
+    /// Says it now, in place of what was being said.
+    pub fn say(&self, words: Vec<i16>) {
+        let _ = self.0.send(words);
     }
 }
 

@@ -10,15 +10,15 @@ title = "Design"
 key = "design"
 type = "choice"
 label = "HUD design"
-options = ["compact", "ring", "rails", "strip"]
-default = "compact"
-help = "Compact is laid out like the pad, ring and rails are other takes, strip is the one you had. Also in the pad menu (Mute + touchpad)."
+options = ["compact", "keys", "orbit", "core", "cluster", "ring", "line", "rails", "strip"]
+default = "ring"
+help = "Also in the pad menu (Mute + touchpad). Below you can give a situation a design of its own: keys on foot and cluster in ships, say."
 
 [[section.control]]
 key = "design_foot"
 type = "choice"
 label = "On foot and in zero-g"
-options = ["same", "compact", "ring", "rails", "strip"]
+options = ["same", "compact", "keys", "orbit", "core", "cluster", "ring", "line", "rails", "strip"]
 default = "same"
 help = "Same: the design above."
 
@@ -26,15 +26,42 @@ help = "Same: the design above."
 key = "design_ship"
 type = "choice"
 label = "In ships and turrets"
-options = ["same", "compact", "ring", "rails", "strip"]
+options = ["same", "compact", "keys", "orbit", "core", "cluster", "ring", "line", "rails", "strip"]
 default = "same"
 
 [[section.control]]
 key = "design_car"
 type = "choice"
 label = "In ground vehicles"
-options = ["same", "compact", "ring", "rails", "strip"]
+options = ["same", "compact", "keys", "orbit", "core", "cluster", "ring", "line", "rails", "strip"]
 default = "same"
+
+[[section.control]]
+key = "change"
+type = "choice"
+label = "When a layer opens or the mode changes"
+options = ["fade", "sweep", "slide", "spring", "unfold", "glitch", "still"]
+default = "spring"
+help = "Sweep: a line of light leaves the new buttons behind it. Slide: the halves part. Spring: the buttons fly out of the middle one after another. Unfold: closes to a line and opens. Glitch: torn like a hologram. Still: at once."
+
+[[section.control]]
+key = "finish"
+type = "choice"
+label = "Finish"
+options = ["solid", "glass", "hologram", "bare"]
+default = "glass"
+help = "Solid has dark behind every word, glass lets more of the game through, hologram is drawn in light, bare has only words and signs with a shadow."
+
+[[section.control]]
+key = "curve"
+type = "slider"
+label = "Visor curve"
+min = 0
+max = 100
+step = 5
+unit = "%"
+default = 0
+help = "Both ends of the HUD bend up like the rim of a helmet. For the HUD in one piece."
 
 [[section.control]]
 key = "popups"
@@ -67,9 +94,9 @@ default = true
 [[section.control]]
 key = "status"
 type = "toggle"
-label = "Compact: how you or your ship are, in the middle"
+label = "How you or your ship are, in the middle"
 default = true
-help = "Health, water and food on foot; shields, hull and fuel in a ship, where there is room. The middle is only as high as what it shows."
+help = "Compact, core and cluster. Health, water and food on foot; shields, hull and fuel in a ship, where there is room."
 
 [[section.control]]
 key = "notices"
@@ -77,6 +104,113 @@ type = "toggle"
 label = "Say when something is wrong with you"
 default = true
 help = "Helmet off in no air, little oxygen, water or food, a new CrimeStat, too many drugs. Above the HUD, only while it matters."
+
+[[section.control]]
+key = "rest"
+type = "slider"
+label = "Thin out when nothing changes"
+min = 0
+max = 60
+step = 5
+unit = " s"
+default = 10
+help = "After so many seconds. Any press, another situation or a mark that changes brings it back at once; what is urgent never fades. 0: it always stays."
+
+[[section.control]]
+key = "rest_left"
+type = "slider"
+label = "How much of it is left then"
+min = 0
+max = 60
+step = 5
+unit = "%"
+default = 15
+
+[[section.control]]
+key = "boot"
+type = "toggle"
+label = "Start up with the ship"
+default = true
+help = "When you take a ship's seat, its systems are checked line by line and the dials sweep round, in under three seconds. Any press ends it. Getting up folds the HUD to a line."
+
+[[section.control]]
+key = "alarm"
+type = "toggle"
+label = "Red alert: only the countermeasures under a missile"
+default = true
+help = "Everything else fades away and the decoy button grows above it, with how many are left. It comes back in stages afterwards. Your buttons all keep working."
+
+[[section.control]]
+key = "moments-try"
+type = "button"
+label = "Show a missile, three hits and a ship's start"
+help = "Fifteen seconds on the HUD as you have it. It sends nothing to the game."
+
+[[section]]
+title = "Above the HUD"
+help = "Lines that come up by themselves and go again."
+
+[[section.control]]
+key = "lists"
+type = "toggle"
+label = "Check lists for ships"
+default = true
+help = "Taking off, landing, before a jump, leaving the ship. A line ticks when the game says it is done, and the button for the next one is lit. You press each of them."
+
+[[section.control]]
+key = "landing"
+type = "toggle"
+label = "Height and sinking when you land"
+default = true
+help = "Below 150 metres. With the gear still up its button calls. The ticks in the grips are on the Haptics page."
+
+[[section.control]]
+key = "hits"
+type = "toggle"
+label = "What a hit cost you"
+default = true
+help = "Shields and hull in a ship, your health on foot. The bar drops at once, what you lost stays pale for a moment and then drains."
+
+[[section.control]]
+key = "contract"
+type = "toggle"
+label = "The contract you track"
+default = true
+help = "What is next, how far you are and how long is left: while you hold L1, and by itself when it changes or time runs short."
+
+[[section]]
+title = "Parts"
+help = "Taken apart, each hand's buttons, the middle and what is left over are boxes of their own. Drag them where you like; every design keeps its own arrangement. Core and strip stay in one piece."
+
+[[section.control]]
+key = "split"
+type = "toggle"
+label = "Take the HUD apart"
+default = false
+
+[[section.control]]
+key = "part_left"
+type = "toggle"
+label = "Left hand"
+default = true
+
+[[section.control]]
+key = "part_right"
+type = "toggle"
+label = "Right hand"
+default = true
+
+[[section.control]]
+key = "part_middle"
+type = "toggle"
+label = "Middle: the mode"
+default = true
+
+[[section.control]]
+key = "part_more"
+type = "toggle"
+label = "What is left over: sticks, layers, touchpad"
+default = true
 
 [[section]]
 title = "Place"
@@ -94,7 +228,7 @@ restart = true
 key = "layout"
 type = "button"
 label = "Move and resize the boxes on screen"
-help = "Drag a box, use the mouse wheel on it for its size. Press again to lock. With the rails, the left and the right side are boxes of their own: drag them up or down. The popups follow the HUD until you drag them away."
+help = "Drag a box, use the mouse wheel on it for its size. Press again to lock. The popups follow the HUD until you drag them away."
 
 [[section.control]]
 key = "layout-reset"

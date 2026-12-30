@@ -5,7 +5,7 @@ use sc_edge::{buttons::bit, draw, hud::Hud, pad::Input};
 fn main() {
     let dir = std::path::PathBuf::from(std::env::args().nth(1).expect("a folder"));
     let mut fonts = draw::Fonts::load().unwrap();
-    // `preview <folder> [compact|ring|rails] [quiet|full] [maker class] [each] [jump|missile|spool|pressed] [x0.75] [wide]`
+    // `preview <folder> [any name in draw::DESIGNS] [quiet|full] [maker class] [each] [jump|missile|spool|pressed] [x0.75] [wide]`
     let args: Vec<String> = std::env::args().collect();
     fonts.design = args.iter().find(|a| draw::DESIGNS.iter().any(|d| d.0 == a.as_str())).map_or(draw::Design::Strip, |a| draw::Design::named(a));
     if args.iter().any(|a| a == "quiet") {
@@ -110,17 +110,20 @@ fn main() {
                 } else if say("spool") {
                     (facts.nav, facts.spool) = (Some(true), Some("Calibrating 60%".into()));
                 } else if say("pressed") {
-                    (panel.down, panel.long) = (bit("up") | bit("cross"), bit("up"));
+                    (panel.down, panel.long, panel.wait) = (bit("up"), 0, 5);
                 }
             }
         }
         sc_edge::hud::mark(&mut panel, &facts);
+        if context == Context::Ship && !say("bare") {
+            panel.faces = vec![90, 65, 100, 30];
+        }
         panel.status = "EDGE OK   GAME DATA OK".into();
         fonts.maker = args.iter().find(|a| a.contains('_')).filter(|_| context == Context::Ship).and_then(|a| draw::maker(a));
         // The windows as they stand on a screen of 3840 by 2160.
         if say("screen") {
             let scale = 1.5;
-            for (part, pic) in ["middle", "left", "right"].iter().zip(draw::on_screen(&fonts, &panel, scale, 2560.0)) {
+            for (part, pic) in draw::PARTS.iter().zip(draw::on_screen(&fonts, &panel, scale, 2560.0, say("split"))) {
                 let Some(pic) = pic else { continue };
                 let file = std::fs::File::create(dir.join(format!("{}-{part}.png", name.replace(' ', "-")))).unwrap();
                 let mut e = png::Encoder::new(file, pic.w as u32, pic.h as u32);

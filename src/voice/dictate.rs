@@ -178,6 +178,6 @@ pub fn tidy(heard: &str, fix: &[(String, String)], search: bool) -> String {
     if search {
         s = s.trim_end_matches(['.', ',', '?', '!']).to_owned();
     }
-    s.truncate(MOST);
-    s.trim().to_owned()
+    // Letters, not bytes: a word of your own may have others in it than the plain ones.
+    s.chars().take(MOST).collect::<String>().trim().to_owned()
 }

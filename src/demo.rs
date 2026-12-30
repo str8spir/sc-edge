@@ -33,6 +33,9 @@ pub enum Action {
     Salvage,
     Refuel,
     ZeroG,
+    Landing,
+    Breath,
+    Sprint,
 }
 
 pub struct Scene {
@@ -110,6 +113,9 @@ pub const SCENES: &[Scene] = &[
     scene(ACT, "Decoy, then noise", Kind::Action(Action::Countermeasures)),
     scene(ACT, "Shield hit: left, right, back", Kind::Action(Action::ShieldSides)),
     scene(ACT, "Hurt: heartbeat", Kind::Action(Action::Hurt)),
+    scene(ACT, "Out of breath: heartbeat", Kind::Action(Action::Sprint)),
+    scene(ACT, "Little oxygen: breath", Kind::Action(Action::Breath)),
+    scene(ACT, "Landing: ticks", Kind::Action(Action::Landing)),
     scene(ACT, "Missile coming", Kind::Action(Action::Missile)),
     scene(ACT, "Quantum jump", Kind::Action(Action::Quantum)),
     scene(ACT, "Mining laser: hold R2", Kind::Action(Action::Mining)),
@@ -248,6 +254,20 @@ pub fn at(scene: &Scene, t: f64) -> (Snapshot, Held) {
                     (s.health, s.heart) = (Some(0.25), 110.0);
                     return (s, held);
                 }
+                Action::Sprint => {
+                    (s.place, s.heart) = (Place::Foot, 105.0 + 6.0 * p as f32);
+                    return (s, held);
+                }
+                Action::Breath => {
+                    (s.place, s.oxygen, s.breathable) = (Place::Foot, Some(0.4 - 0.04 * p as f32), Some(false));
+                    return (s, held);
+                }
+                // From 70 metres down to where it stands.
+                Action::Landing => {
+                    let height = (70.0 - 10.0 * p as f32).max(0.0);
+                    (ship.gear, ship.landed, ship.speed) = (Some(Gear::Deployed as i32), height <= 0.0, 10.0);
+                    (ship.height, ship.fall) = (Some(3.6 + height), if height > 0.0 { 10.0 } else { 0.0 });
+                }
                 Action::Missile => ship.missile = (1.0..7.0).contains(&p),
                 Action::Quantum => {
                     s.mode = Mode::QuantumNavigation as i32;
@@ -320,6 +340,6 @@ mod tests {
         assert_eq!(press(&mut w, "down"), "Hand guns 1/15");
         assert_eq!(press(&mut w, "up"), "Ship guns 1/17");
         assert_eq!(press(&mut w, "up"), "Ships 1/13");
-        assert_eq!(press(&mut w, "left"), "Actions 12/12");
+        assert_eq!(press(&mut w, "left"), "Actions 15/15");
     }
 }

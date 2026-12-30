@@ -184,6 +184,10 @@ pub trait Pad {
     fn fine(&mut self, _motors: Option<[u8; 2]>) {}
     /// A short sound on the pad's speaker, 0 to 1 loud. Only while `fine` is on.
     fn play(&mut self, _sound: crate::speaker::Sound, _volume: f32) {}
+    /// Words on the pad's speaker, one channel at 48 kHz. `false` when it cannot: then they belong elsewhere.
+    fn speak(&mut self, _words: &[i16], _volume: f32) -> bool {
+        false
+    }
     /// The sound that came since last asked.
     fn heard(&mut self) -> Vec<u8> {
         Vec::new()
@@ -195,19 +199,32 @@ pub mod real {
     use super::*;
     use hidapi::{BusType, HidApi, HidDevice};
 
+    /// Every such pad Windows has at the moment, by the name of its device, for hiding it. Asks Windows' own
+    /// list, opens nothing, and takes no longer than a glance.
+    pub fn present() -> Vec<String> {
+        use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{CM_Get_Device_Interface_ListW, CM_Get_Device_Interface_List_SizeW, CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CR_SUCCESS};
+        // Everything that speaks HID.
+        let class = windows_sys::core::GUID { data1: 0x4D1E_55B2, data2: 0xF16F, data3: 0x11CF, data4: [0x88, 0xCB, 0x00, 0x11, 0x11, 0x00, 0x00, 0x30] };
+        let mut need = 0;
+        // SAFETY: the buffer is as long as told; the list may grow in between, and then it is asked for next time.
+        let raw = unsafe {
+            if CM_Get_Device_Interface_List_SizeW(&mut need, &class, std::ptr::null(), CM_GET_DEVICE_INTERFACE_LIST_PRESENT) != CR_SUCCESS {
+                return Vec::new();
+            }
+            let mut raw = vec![0u16; need as usize + 256];
+            if CM_Get_Device_Interface_ListW(&class, std::ptr::null(), raw.as_mut_ptr(), raw.len() as u32, CM_GET_DEVICE_INTERFACE_LIST_PRESENT) != CR_SUCCESS {
+                return Vec::new();
+            }
+            raw
+        };
+        raw.split(|&c| c == 0).filter(|s| !s.is_empty()).map(String::from_utf16_lossy).filter(|p| ours(p)).filter_map(|p| instance_of(&p)).map(|i| i.to_ascii_uppercase()).collect()
+    }
+
     pub struct Finder(HidApi);
 
     impl Finder {
         pub fn new() -> Result<Self, String> {
             HidApi::new().map(Finder).map_err(|e| e.to_string())
-        }
-
-        /// The Windows name of the first pad's device, for hiding it: "HID\...\...".
-        pub fn instance(&mut self) -> Option<String> {
-            self.0.refresh_devices().ok()?;
-            PADS.iter().find_map(|&(pid, _)| {
-                self.0.device_list().filter(|d| d.vendor_id() == SONY && d.product_id() == pid && d.usage_page() == 1 && d.usage() == 5).find_map(|d| instance_of(d.path().to_str().ok()?))
-            })
         }
 
         /// The first pad found, an Edge before others.
@@ -223,7 +240,7 @@ pub mod real {
                         b[0] = 0x05;
                         let _ = device.get_feature_report(&mut b);
                     }
-                    Some(Hid { device, name, bluetooth, turn: 0, first: true, mic: None, mic_turn: 0, sound: Vec::new(), fine: None, synth: Default::default(), mixer: Default::default(), encoder: None, half: None, count: 0, volume: 0.0 })
+                    Some(Hid { device, name, bluetooth, turn: 0, first: true, mic: None, mic_turn: 0, sound: Vec::new(), fine: None, synth: Default::default(), mixer: Default::default(), encoder: None, half: None, count: 0, volume: 0.0, queue: Queue::default() })
                 })
             })
         }
@@ -249,6 +266,7 @@ pub mod real {
         count: u8,
         /// The speaker's volume, told to the pad with each usual report while above zero.
         volume: f32,
+        queue: Queue,
     }
 
     impl Hid {
@@ -282,9 +300,9 @@ pub mod real {
                 self.mic = Some(std::time::Instant::now());
             }
             let mut b = [0; 1024];
-            let mut newest = None;
+            let left = self.queue.begin();
             // The first may be waited for; what else is there by now is newer.
-            for wait in std::iter::once(4).chain(std::iter::repeat_n(0, 31)) {
+            for wait in std::iter::once(if left { 0 } else { 4 }).chain(std::iter::repeat_n(0, 31)) {
                 match self.device.read_timeout(&mut b, wait).map_err(|e| e.to_string())? {
                     0 => break,
                     n => {
@@ -295,12 +313,15 @@ pub mod real {
                         } else if let Some(pull) = pulls(&b[..n], self.bluetooth) {
                             let buttons = crate::buttons::read(&b[..n], self.bluetooth).unwrap_or_default();
                             let sticks = sticks(&b[..n], self.bluetooth).unwrap_or([128; 4]);
-                            newest = Some(Input { pull, buttons, sticks, touch: touch(&b[..n], self.bluetooth), motion: motion(&b[..n], self.bluetooth) });
+                            let new = Input { pull, buttons, sticks, touch: touch(&b[..n], self.bluetooth), motion: motion(&b[..n], self.bluetooth) };
+                            if !self.queue.add(new) {
+                                break;
+                            }
                         }
                     }
                 }
             }
-            Ok(newest)
+            Ok(self.queue.end())
         }
 
         fn listen(&mut self, on: bool) {
@@ -363,6 +384,14 @@ pub mod real {
             }
         }
 
+        fn speak(&mut self, words: &[i16], volume: f32) -> bool {
+            if self.fine.is_some() {
+                self.volume = volume;
+                self.mixer.speak(words.to_vec());
+            }
+            self.fine.is_some()
+        }
+
         fn heard(&mut self) -> Vec<u8> {
             std::mem::take(&mut self.sound)
         }
@@ -383,6 +412,58 @@ pub mod real {
     }
 }
 
+/// Whether a device's path is that of a pad this app knows, over cable or wireless.
+pub fn ours(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    let word = |v: u16| path.contains(&format!("{v:04x}"));
+    word(SONY) && PADS.iter().any(|p| word(p.0))
+}
+
+/// The pads seen before, one a line, so that the same Edge is hidden before it comes back another way.
+pub fn known(text: &str) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    for line in text.lines().map(str::trim).filter(|l| l.to_ascii_uppercase().starts_with("HID\\") && l.len() < 300 && ours(l)) {
+        if !all.iter().any(|a| a.eq_ignore_ascii_case(line)) {
+            all.push(line.to_owned());
+        }
+    }
+    all.truncate(12);
+    all
+}
+
+/// Lets no press slip by: of several reports that came at once the newest counts, but never so that a button
+/// went down and up again unseen.
+#[derive(Default)]
+pub struct Queue {
+    told: crate::buttons::Buttons,
+    newest: Option<Input>,
+    next: Option<Input>,
+}
+
+impl Queue {
+    /// A new turn. True if something was left over from the last one, so that there is no need to wait.
+    pub fn begin(&mut self) -> bool {
+        self.newest = self.next.take();
+        self.newest.is_some()
+    }
+
+    /// False once the rest has to wait for the next turn.
+    pub fn add(&mut self, new: Input) -> bool {
+        if self.newest.as_ref().is_some_and(|n| n.buttons != self.told && n.buttons != new.buttons) {
+            self.next = Some(new);
+            return false;
+        }
+        self.newest = Some(new);
+        true
+    }
+
+    pub fn end(&mut self) -> Option<Input> {
+        let newest = self.newest.take()?;
+        self.told = newest.buttons;
+        Some(newest)
+    }
+}
+
 /// From a device's path, "\\?\HID#...#...#{class}", the name of the device itself.
 pub fn instance_of(path: &str) -> Option<String> {
     let rest = path.strip_prefix(r"\\?\")?;
@@ -394,6 +475,44 @@ pub fn instance_of(path: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::feel::Effect;
+
+    #[test]
+    fn a_short_tap_in_a_stall_is_still_seen() {
+        let with = |buttons, pull| Input { buttons, pull: [pull, 0], ..Input::default() };
+        // What came at once, and what each turn makes of it.
+        let turns = |all: &[Input]| {
+            let (mut q, mut told, mut from) = (Queue::default(), Vec::new(), 0);
+            loop {
+                let left = q.begin();
+                while from < all.len() {
+                    from += 1;
+                    if !q.add(all[from - 1].clone()) {
+                        break;
+                    }
+                }
+                match q.end() {
+                    Some(i) => told.push((i.buttons, i.pull[0])),
+                    None if !left => return told,
+                    None => unreachable!(),
+                }
+            }
+        };
+        assert_eq!(turns(&[with(0, 1), with(0, 2), with(0, 3)]), [(0, 3)], "nothing pressed: only the newest counts");
+        assert_eq!(turns(&[with(0, 0), with(1, 0), with(1, 5), with(0, 9)]), [(1, 5), (0, 9)]);
+        assert_eq!(turns(&[with(1, 0), with(0, 0), with(1, 0), with(0, 0)]), [(1, 0), (0, 0), (1, 0), (0, 0)], "a double press too");
+        assert_eq!(turns(&[with(1, 0), with(3, 0), with(3, 4)]), [(1, 0), (3, 4)]);
+    }
+
+    #[test]
+    fn the_same_edge_is_known_both_ways() {
+        let cable = r"HID\VID_054C&PID_0DF2&MI_03\7&1a2b3c&0&0000";
+        let air = r"HID\{00001124-0000-1000-8000-00805F9B34FB}_VID&0002054C_PID&0DF2\8&1f&0&0000";
+        assert!(ours(cable) && ours(air) && ours(&format!(r"\\?\{}#{{4d1e55b2}}", cable.replace('\\', "#"))));
+        assert!(!ours(r"HID\VID_045E&PID_028E&IG_00\7&1"), "the virtual pad is nobody's to hide");
+        let text = format!("{cable}\r\n{}\n{air}\nHID\\VID_045E&PID_028E\\1\nnonsense\n", cable.to_lowercase());
+        assert_eq!(known(&text), [cable, air]);
+        assert!(known("").is_empty());
+    }
 
     #[test]
     fn the_checksum_is_the_usual_crc32() {

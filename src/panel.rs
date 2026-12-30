@@ -316,7 +316,10 @@ fn preview(panel: &Panel, query: &str) -> Result<draw::Picture, String> {
     let or_saved = |name: &str| param(query, name).map_or_else(|| panel.settings.text(&format!("hud.{name}")), str::to_owned);
     fonts.design = draw::Design::named(&or_saved("design"));
     fonts.detail = draw::Detail::named(&or_saved("detail"));
-    if fonts.design == draw::Design::Compact && panel.settings.flag("hud.status") {
+    if fonts.design.gauged() && panel.settings.flag("hud.status") {
+        if context == map::Context::Ship {
+            p.faces = vec![90, 65, 100, 80];
+        }
         p.gauges = match context {
             map::Context::Ship => vec![("Shields", 80), ("Hull", 100), ("Fuel", 45)],
             map::Context::Car => vec![("Hull", 100), ("Fuel", 65)],
@@ -325,7 +328,10 @@ fn preview(panel: &Panel, query: &str) -> Result<draw::Picture, String> {
     }
     fonts.maker = (case == "ship").then(|| draw::maker(param(query, "ship").unwrap_or("DRAK_Cutter"))).flatten();
     let scale = param(query, "scale").and_then(|n| n.parse::<f32>().ok()).filter(|n| n.is_finite());
-    Ok(draw::strip(&fonts, &p, scale.map_or(fonts.look.scale().min(1.0), |n| n.clamp(0.4, 2.0))))
+    let scale = scale.map_or(fonts.look.scale().min(1.0), |n| n.clamp(0.4, 2.0));
+    let pic = draw::change::Finish::named(&or_saved("finish")).put(draw::strip(&fonts, &p, scale), scale);
+    let curve = param(query, "curve").and_then(|n| n.parse().ok()).unwrap_or_else(|| panel.settings.number("hud.curve")) as f32 / 100.0;
+    Ok(if fonts.design == draw::Design::Rails { pic } else { draw::change::bend(&pic, curve.clamp(0.0, 1.0) * 60.0 * scale) })
 }
 
 #[cfg(test)]

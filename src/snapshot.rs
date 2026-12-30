@@ -22,6 +22,8 @@ pub struct Ship {
     pub gear: Option<i32>,
     pub speed: f32,
     pub fall: f32,
+    /// Metres of nothing below the ship's radar; `None` where there is no ground.
+    pub height: Option<f32>,
     pub air: f32,
     pub g: f32,
     pub boost: f32,
@@ -203,6 +205,7 @@ pub fn read(f: &v1::TelemetryStreamResponse) -> Snapshot {
             gear: state.gear,
             speed: if jumps { 0.0 } else { real(d.speed) },
             fall: (-real(d.vertical_speed_indicator)).max(0.0),
+            height: Some(d.radar_altitude).filter(|h| h.is_finite() && *h > 0.0 && *h < 1e6 && !jumps),
             air: real(d.atmospheric_density).max(0.0),
             g: d.g_meter.as_ref().map_or(0.0, |g| real(g.current).abs()),
             boost: boost.as_ref().map_or(0.0, |b| part(b.output)),

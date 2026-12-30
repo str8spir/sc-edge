@@ -18,9 +18,33 @@ pub struct Chip {
     /// One or the other, not both together.
     pub either: bool,
     pub how: String,
+    /// What it is: the label in the app's own table, which stays when you call it something else.
+    pub id: String,
     pub label: String,
     /// Whether the thing it switches is on, where that is known or guessed.
     pub mark: Option<Mark>,
+}
+
+impl Chip {
+    pub fn new(buttons: Buttons, how: &str, label: &str) -> Chip {
+        Chip { buttons, either: false, how: how.to_owned(), id: label.to_owned(), label: label.to_owned(), mark: None }
+    }
+
+    /// Says something else from now on, and is something else.
+    fn becomes(&mut self, word: &str, how: &str) {
+        // Your own word for it stays.
+        if self.label == self.id {
+            self.label = word.to_owned();
+        }
+        (self.id, self.how) = (word.to_owned(), how.to_owned());
+    }
+
+    /// The name with how it stands: "decoy: 24".
+    fn tell(&mut self, state: Option<impl std::fmt::Display>) {
+        if let Some(state) = state {
+            self.label = format!("{}: {state}", self.label);
+        }
+    }
 }
 
 /// On or off. `assumed`: the game does not say, so it follows your presses.
@@ -80,8 +104,49 @@ pub struct Facts {
     pub wall: bool,
     /// How you or your ship are, in percent.
     pub gauges: Vec<(&'static str, u8)>,
+    /// The ship's shield faces in percent, while its shields are on.
+    pub faces: Vec<u8>,
     /// What the options menu's rows stand at.
     pub options: Vec<(&'static str, String)>,
+    /// The height and the sinking on the way down.
+    pub ground: Option<String>,
+    /// The gear's button, while you come down with the gear still in.
+    pub gear_up: Buttons,
+    /// The contract you track, in a line.
+    pub contract: Option<String>,
+    /// What to do next with the ship.
+    pub steps: Option<Steps>,
+    /// The seat you just took.
+    pub boot: Option<crate::moments::Boot>,
+    /// What a hit left you and what you had, in percent, for a moment.
+    pub hurt: Vec<(&'static str, u8, u8)>,
+    /// A missile clears the HUD of all but what helps.
+    pub clears: bool,
+}
+
+/// A check list as the HUD shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Steps {
+    pub title: &'static str,
+    pub items: Vec<(&'static str, bool)>,
+    /// How the next one is done: the buttons and how to press them.
+    pub by: Option<(Buttons, String)>,
+}
+
+impl Steps {
+    /// The button for each line is the one in your own table.
+    pub fn of(list: &crate::routine::List, m: &Mapper) -> Steps {
+        let by = list.next().filter(|i| !i.by.is_empty()).and_then(|i| m.binds.iter().find(|b| b.id == i.by && m.applies(b)));
+        Steps { title: list.title, items: list.items.iter().map(|i| (i.word, i.done)).collect(), by: by.map(|b| (b.buttons, how(b.how).to_owned())) }
+    }
+}
+
+/// The shield's faces in fives, for the same reason: front, back, left, right; or front, back; or one.
+pub fn faces(ship: &crate::snapshot::Ship) -> Vec<u8> {
+    if ship.shields_off || crate::ship::unshielded(&ship.class) {
+        return Vec::new();
+    }
+    ship.faces.iter().map(|f| ((f * 20.0).round() * 5.0) as u8).collect()
 }
 
 /// How you are on foot, or your craft in a seat, as far as the game says; the three that matter most. In fives
@@ -141,12 +206,15 @@ pub fn travel_line(eta: Option<f32>, metres: Option<f64>, to: &str) -> String {
     line
 }
 
+/// The colour of what to press next.
+pub const NEXT: [u8; 3] = [120, 225, 255];
+
 /// Health under half, a drive ready, a jump under way: tiles that come up above the strip.
 fn alerts(panel: &mut Panel, f: &Facts) {
     if f.unshielded {
-        panel.chips.retain(|c| !c.label.starts_with("shields"));
+        panel.chips.retain(|c| !c.id.starts_with("shields"));
     }
-    let tile = |buttons, how: &str, label: &str| Chip { buttons, either: false, how: how.to_owned(), label: label.to_owned(), mark: None };
+    let tile = Chip::new;
     if f.low {
         let (down, right) = (buttons::bit("down"), buttons::bit("right"));
         panel.pops.push(tile(down, "x2", if f.drugged { "Med pen: drug level high" } else { "Med pen" }));
@@ -163,6 +231,24 @@ fn alerts(panel: &mut Panel, f: &Facts) {
     if let Some(line) = f.travel.as_ref().or(f.spool.as_ref().filter(|_| panel.badge == "SHIP")) {
         panel.pops.push(tile(0, "", line));
     }
+    if let Some(line) = &f.ground {
+        panel.pops.push(tile(0, "", line));
+    }
+    if f.gear_up != 0 {
+        panel.pops.push(tile(f.gear_up, "", "Gear still up"));
+        panel.glow = Some((panel.glow.map_or(0, |g| g.0) | f.gear_up, [255, 178, 56]));
+        panel.beat = f.lit;
+    }
+    if let Some(line) = &f.contract {
+        panel.pops.push(tile(0, "", line));
+    }
+    // The next step's button is lit where it stands, or first the layer it is in.
+    if let Some((buttons, _)) = f.steps.as_ref().and_then(|s| s.by.as_ref()).filter(|_| panel.glow.is_none()) {
+        let layer = buttons & (buttons::bit("l1") | buttons::bit("r1")) & !panel.held;
+        panel.glow = Some((if layer != 0 { layer } else { *buttons }, NEXT));
+        panel.beat = true;
+    }
+    panel.steps = f.steps.clone();
     // The needs of the body wait until nothing else is up there; no air does not.
     if let Some((buttons, text)) = f.notice.as_ref().filter(|n| n.0 != 0 || panel.pops.is_empty()) {
         panel.pops.push(tile(*buttons, "", text));
@@ -178,17 +264,26 @@ pub fn mark(panel: &mut Panel, f: &Facts) {
     ship_state(panel, f);
     alerts(panel, f);
     panel.gauges = f.gauges.clone();
+    panel.faces = f.faces.clone();
+    panel.bars = f.hurt.clone();
+    panel.boot = f.boot.clone();
+    // Under a missile nothing else may come up, once there is something to press against it.
+    panel.alarm = f.clears && f.missile && panel.pops.iter().any(counters);
+    if panel.alarm {
+        panel.pops.retain(counters);
+        panel.steps = None;
+    }
     for c in &mut panel.pops {
-        match c.label.as_str() {
-            "decoy" => c.label = f.decoys.map_or_else(|| c.label.clone(), |n| format!("decoy: {n}")),
-            "noise" => c.label = f.noise.map_or_else(|| c.label.clone(), |n| format!("noise: {n}")),
+        match c.id.as_str() {
+            "decoy" => c.tell(f.decoys),
+            "noise" => c.tell(f.noise),
             _ => {}
         }
     }
     let foot = |on: bool| Some(Mark { on, assumed: true });
     let told = |on: Option<bool>| on.map(|on| Mark { on, assumed: false });
     for c in &mut panel.chips {
-        match c.label.as_str() {
+        match c.id.as_str() {
             "flashlight" => c.mark = foot(f.torch),
             "laser / light" => c.mark = foot(f.laser),
             "helmet" => c.mark = told(f.helmet),
@@ -205,19 +300,23 @@ pub fn mark(panel: &mut Panel, f: &Facts) {
             "decouple" => c.mark = told(f.decoupled),
             "wing config" => c.mark = told(f.wings),
             "lamp" => c.mark = told(f.lamp),
-            // "All Weapons" is the game's name for one: the first word says it.
-            "next gun group" => c.label = with("gun group", f.group.as_deref().map(|g| g.strip_suffix(" weapons").unwrap_or(g))),
-            "doors" => c.mark = told(f.doors),
-            "fire" if f.armistice && c.buttons == buttons::bit("r2") => c.label = "fire: armistice".to_owned(),
-            "fire" if c.buttons == buttons::bit("r2") => c.label = f.group.as_ref().map_or_else(|| c.label.clone(), |g| format!("fire: {g}")),
-            "decoy" => c.label = f.decoys.map_or_else(|| c.label.clone(), |n| format!("decoy: {n}")),
-            "noise" => c.label = f.noise.map_or_else(|| c.label.clone(), |n| format!("noise: {n}")),
-            // The setup menu's rows say how things stand.
-            "wing shape" => c.label = with(&c.label, f.wings.map(|w| if w { "out" } else { "in" })),
-            label => {
-                if let Some((_, value)) = f.options.iter().find(|o| o.0 == label) {
-                    c.label = format!("{label}: {value}");
+            "next gun group" => {
+                if f.group.is_some() && c.label == c.id {
+                    c.label = "gun group".to_owned();
                 }
+                // "All Weapons" is the game's name for one: the first word says it.
+                c.tell(f.group.as_deref().map(|g| g.strip_suffix(" weapons").unwrap_or(g)));
+            }
+            "doors" => c.mark = told(f.doors),
+            "fire" if f.armistice && c.buttons == buttons::bit("r2") => c.tell(Some("armistice")),
+            "fire" if c.buttons == buttons::bit("r2") => c.tell(f.group.as_ref()),
+            "decoy" => c.tell(f.decoys),
+            "noise" => c.tell(f.noise),
+            // The setup menu's rows say how things stand.
+            "wing shape" => c.tell(f.wings.map(|w| if w { "out" } else { "in" })),
+            id => {
+                let value = f.options.iter().find(|o| o.0 == id).map(|o| &o.1);
+                c.tell(value);
             }
         }
         // Doors come as a second way on another button's tile, so they say what a press would do.
@@ -227,39 +326,38 @@ pub fn mark(panel: &mut Panel, f: &Facts) {
     }
 }
 
-fn with(label: &str, state: Option<&str>) -> String {
-    state.map_or_else(|| label.to_owned(), |s| format!("{label}: {s}"))
+fn counters(c: &Chip) -> bool {
+    ["decoy", "noise"].contains(&c.id.as_str())
 }
 
 /// What the ship is doing changes what some tiles say.
 fn ship_state(panel: &mut Panel, f: &Facts) {
+    let r2 = buttons::bit("r2");
+    if f.nav == Some(true) {
+        // Countermeasures do nothing in NAV.
+        panel.chips.retain(|c| !counters(c));
+        panel.pops.retain(|c| !counters(c));
+    } else if f.missile {
+        if !panel.pops.iter().any(counters) {
+            let found: Vec<Chip> = panel.chips.iter().filter(|c| counters(c)).cloned().collect();
+            panel.pops.extend(found);
+        }
+        panel.glow = Some((panel.pops.iter().find(|c| counters(c)).map_or(buttons::bit("square"), |c| c.buttons), [255, 70, 70]));
+        panel.beat = f.lit;
+    }
     let Some(nav) = f.nav else { return };
-    let (r2, square) = (buttons::bit("r2"), buttons::bit("square"));
-    let counter = |c: &Chip| c.label.starts_with("decoy") || c.label.starts_with("noise");
     // In NAV the trigger has no job until the drive would take it.
     if nav && !f.ready {
-        panel.chips.retain(|c| !(c.buttons == r2 && c.label.starts_with("fire / hold: quantum")));
+        panel.chips.retain(|c| !(c.buttons == r2 && c.id.starts_with("fire / hold: quantum")));
     }
     for c in &mut panel.chips {
-        if c.buttons == r2 && c.label.starts_with("fire / hold: quantum") {
-            (c.label, c.how) = if nav { ("quantum travel".to_owned(), "hold".to_owned()) } else { ("fire".to_owned(), String::new()) };
+        if c.buttons == r2 && c.id.starts_with("fire / hold: quantum") {
+            if nav { c.becomes("quantum travel", "hold") } else { c.becomes("fire", "") }
         }
     }
     if panel.badge == "SHIP" {
         let mode = if nav { "NAV" } else if f.stealth { "STEALTH" } else { "SCM" };
         panel.sub = if panel.sub.is_empty() || panel.sub == "FLYING" { mode.to_owned() } else { format!("{mode}, {}", panel.sub) };
-    }
-    if nav {
-        // Countermeasures do nothing in NAV.
-        panel.chips.retain(|c| !counter(c));
-        panel.pops.retain(|c| !counter(c));
-    } else if f.missile {
-        if !panel.pops.iter().any(&counter) {
-            let found: Vec<Chip> = panel.chips.iter().filter(|c| counter(c)).cloned().collect();
-            panel.pops.extend(found);
-        }
-        panel.glow = Some((square, [255, 70, 70]));
-        panel.beat = f.lit;
     }
     if nav && f.ready && panel.chips.iter().any(|c| c.buttons == r2) {
         panel.glow = Some((r2, [80, 240, 140]));
@@ -276,7 +374,7 @@ pub struct Tab {
     pub active: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Panel {
     pub badge: String,
     pub sub: String,
@@ -295,8 +393,21 @@ pub struct Panel {
     pub split: usize,
     /// Tiles that come up above the strip only while they matter.
     pub pops: Vec<Chip>,
+    /// The check list above those.
+    pub steps: Option<Steps>,
+    /// The bars above those, while a hit is fresh.
+    pub bars: Vec<(&'static str, u8, u8)>,
+    /// A missile is on its way: only the countermeasures stay, large.
+    pub alarm: bool,
+    /// The ship whose seat you took just now, and whether you sit in one.
+    pub boot: Option<crate::moments::Boot>,
+    pub flying: bool,
     /// How you or your ship are, in percent, for a design with room for it.
     pub gauges: Vec<(&'static str, u8)>,
+    /// The ship's shield faces in percent: front, back, left, right; or front, back; or one.
+    pub faces: Vec<u8>,
+    /// How far the hold of the button now down is, in eighths.
+    pub wait: u8,
     /// The tile that wants attention, and its colour.
     pub glow: Option<(Buttons, [u8; 3])>,
     /// The bright half of the pulse.
@@ -367,14 +478,14 @@ fn live<'a>(m: &'a Mapper, hide: &[String]) -> Vec<&'a Bind> {
             if m.sheet != Sheet::Main {
                 true
             } else if tags.contains(&"tractor") {
-                b.places.iter().any(|p| p == "tractor") || one_of(&["back-left", "back-right", "triangle"]) || (m.place().context == Context::Eva && (one_of(&["fn-left", "fn-right"]) || b.label == "brake"))
+                b.places.iter().any(|p| p == "tractor") || one_of(&["back-left", "back-right", "triangle"]) || (m.place().context == Context::Eva && (one_of(&["fn-left", "fn-right"]) || b.id == "brake"))
             } else {
                 !(tags.contains(&"aiming") && one_of(&["back-left", "back-right", "circle"]))
             }
         })
-        .filter(|b| !hide.iter().any(|h| b.label == *h || b.label.starts_with(&format!("{h} "))))
+        .filter(|b| !hide.iter().any(|h| b.label == *h || b.id == *h || b.label.starts_with(&format!("{h} "))))
         // Already down the sights: no need to say L2 aims.
-        .filter(|b| !(m.place().tags.contains(&"aiming") && b.label == "aim"))
+        .filter(|b| !(m.place().tags.contains(&"aiming") && b.id == "aim"))
         .filter(|b| {
             let way = (b.buttons, match b.how { How::Tap => How::Press, How::DoubleAlso => How::Double, h => h });
             let new = !seen.contains(&way);
@@ -403,9 +514,9 @@ impl Hud {
 
         let aiming = m.place().tags.contains(&"aiming");
         let chip = |b: &&Bind| {
-            let label = if aiming && b.label.starts_with("reload / ") { "reload".to_owned() } else { b.label.clone() };
+            let label = if aiming && b.id.starts_with("reload / ") && b.label == b.id { "reload".to_owned() } else { b.label.clone() };
             let label = label.replace("3 s locks", &format!("{} s locks", m.latch));
-            Chip { buttons: b.buttons, either: false, how: how(b.how).to_owned(), label, mark: None }
+            Chip { id: b.id.clone(), ..Chip::new(b.buttons, how(b.how), &label) }
         };
         let rows = live(m, &self.hide);
         let place = m.place();
@@ -441,11 +552,11 @@ impl Hud {
             // A third button is offered only once the other two are held.
             .filter(|b| b.buttons.count_ones() < 3 || focus.count_ones() >= 2)
             .filter(|b| !(focus.count_ones() >= 2 && b.buttons == focus))
-            .filter(|b| !(focus == buttons::bit("l1") && b.label == "power off / on")).map(chip).collect();
+            .filter(|b| !(focus == buttons::bit("l1") && b.id == "power off / on")).map(chip).collect();
         let narrowed_on = if narrowed.is_empty() { 0 } else { focus };
         let (badge, sub, chips) = if m.off {
             tone = Tone::Alert;
-            let back = Chip { buttons: buttons::bit("create") | buttons::bit("options"), either: false, how: "hold".into(), label: "buttons back on".into(), mark: None };
+            let back = Chip::new(buttons::bit("create") | buttons::bit("options"), "hold", "buttons back on");
             ("OFF".to_owned(), "PLAIN PAD".to_owned(), vec![back])
         } else if !narrowed.is_empty() {
             let of = |n: &str| matches!(place.context, Context::Ship | Context::Car) && focus == buttons::bit("r1") | buttons::bit(n);
@@ -469,7 +580,7 @@ impl Hud {
             }
         };
         let (badge, sub, mut chips) = if m.using() && !m.off {
-            let c = |b: &str, label: &str| Chip { buttons: buttons::bit(b), either: false, how: String::new(), label: label.to_owned(), mark: None };
+            let c = |b: &str, label: &str| Chip::new(buttons::bit(b), "", label);
             let click = vec![c("cross", "click / hold: radial"), c("square", "right click"), c("r3", "middle click"), c("r2", "zoom in / scroll up"), c("l2", "zoom out / scroll down"), c("circle", "back")];
             let scroll = if m.place().tags.contains(&"medical") { "up / down: medications" } else { "up / down: scroll" };
             let mut list = vec![c("touchpad", "finger: cursor"), c("rs-up", scroll)];
@@ -503,22 +614,23 @@ impl Hud {
         let mut pops = Vec::new();
         if matches!(place.context, Context::Ship | Context::Turret) && !m.off {
             for c in &mut chips {
-                if c.label.starts_with("interaction / hold: menu") {
-                    c.label = "interaction".to_owned();
+                if c.id.starts_with("interaction / hold: menu") {
+                    let how = c.how.clone();
+                    c.becomes("interaction", &how);
                 }
             }
-            chips.retain(|c| c.label != "change view");
+            chips.retain(|c| c.id != "change view");
         }
         if flying && m.sheet == Sheet::Main && !m.off {
             let down = |c: &Chip| held & c.buttons == c.buttons;
-            pops.extend(chips.iter().filter(|c| c.label.starts_with("strafe") && down(c)).cloned());
-            chips.retain(|c| !c.label.starts_with("strafe"));
+            pops.extend(chips.iter().filter(|c| c.id.starts_with("strafe") && down(c)).cloned());
+            chips.retain(|c| !c.id.starts_with("strafe"));
             if focus & (bit("l1") | bit("r1")) == 0 {
                 pops.extend(chips.iter().filter(|c| c.buttons == bit("square") && held & c.buttons != 0).cloned());
             }
         }
         if let Some((steps, _)) = m.limited.filter(|l| flying && !m.off && t - l.1 < 1.2) {
-            pops.push(Chip { buttons: bit("touchpad"), either: false, how: String::new(), label: format!("speed limit {steps:+}"), mark: None });
+            pops.push(Chip::new(bit("touchpad"), "", &format!("speed limit {steps:+}")));
         }
         let l1 = m.sheet == Sheet::Main && focus & bit("l1") != 0;
         let tab = |buttons, how, name, active| Tab { buttons, how, name, active };
@@ -582,7 +694,7 @@ impl Hud {
         // An open menu takes the strip: its rows, the chosen one filled.
         let (mut badge, mut sub, mut held, mut split) = (badge, sub, held, split);
         if let Some(menu) = m.menu {
-            let one = |b: Buttons, either: bool, label: &str, on: bool| Chip { buttons: b, either, how: String::new(), label: label.to_owned(), mark: on.then_some(Mark { on: true, assumed: false }) };
+            let one = |b: Buttons, either: bool, label: &str, on: bool| Chip { either, mark: on.then_some(Mark { on: true, assumed: false }), ..Chip::new(b, "", label) };
             let mut list: Vec<Chip> = menu.rows(&m.direct).iter().enumerate().map(|(n, r)| one(0, true, r.label, n == menu.at)).collect();
             list.push(one(bit("left") | bit("right"), true, "choose", false));
             list.push(one(bit("cross"), false, "use", false));
@@ -593,7 +705,10 @@ impl Hud {
         }
         let down = if m.menu.is_some() { 0 } else { self.was };
         let long = buttons::each(down).filter(|&i| t - self.since[i] >= m.long).fold(0, |a, i| a | 1 << i);
-        Panel { badge, sub, tone, chips, legend, hint: None, status: String::new(), accent, icon, held, split, pops, gauges: vec![], glow: None, beat: false, down, long }
+        // Only a button with a hold to reach has a way to go.
+        let holds = |i: &usize| chips.iter().any(|c| c.buttons & (1 << i) != 0 && (c.how == "hold" || c.id.contains("hold: ")));
+        let wait = buttons::each(down & !long & !held).filter(holds).map(|i| ((t - self.since[i]) / m.long * 8.0).clamp(0.0, 8.0) as u8).max().unwrap_or(0);
+        Panel { badge, sub, tone, chips, legend, hint: None, status: String::new(), accent, icon, held, split, pops, wait, down, long, flying, ..Panel::default() }
     }
 }
 
@@ -621,8 +736,8 @@ mod item_tests {
     use super::*;
 
     fn panel(badge: &str, chips: &[(&str, &str)]) -> Panel {
-        let chips = chips.iter().map(|(b, l)| Chip { buttons: buttons::bit(b), either: false, how: String::new(), label: (*l).to_owned(), mark: None }).collect();
-        Panel { badge: badge.into(), sub: String::new(), tone: Tone::Normal, chips, legend: vec![], hint: None, status: String::new(), accent: [0; 3], icon: "", held: 0, split: 0, pops: vec![], gauges: vec![], glow: None, beat: false, down: 0, long: 0 }
+        let chips = chips.iter().map(|(b, l)| Chip::new(buttons::bit(b), "", l)).collect();
+        Panel { badge: badge.into(), chips, ..Panel::default() }
     }
 
     fn labels(p: &Panel) -> Vec<&str> {
@@ -668,6 +783,48 @@ mod item_tests {
         let mut p = panel("OPTIONS", &[("cross", "HUD design"), ("up", "HUD up")]);
         mark(&mut p, &Facts { options: vec![("HUD design", "ring".into())], ..Facts::default() });
         assert_eq!(labels(&p), ["HUD design: ring", "HUD up"]);
+    }
+
+    #[test]
+    fn a_tile_keeps_its_light_whatever_you_call_it() {
+        use crate::map::{read, Context, Mapper, Place, OWN};
+        // The lights, the decoys and the trigger under names of your own, the lights on another button too.
+        let ours = read(OWN).unwrap();
+        let ship = |b: &&crate::map::Bind| b.places.iter().any(|p| p == "ship");
+        let find = |id: &str| ours.iter().filter(ship).find(|b| b.id == id).unwrap_or_else(|| panic!("{id}"));
+        let text: toml::Table = toml::from_str(OWN).unwrap();
+        let mut mine = toml::Table::new();
+        let mut rows = Vec::new();
+        for row in text["bind"].as_array().unwrap() {
+            let t = row.get("t").and_then(|t| t.as_str()).unwrap_or_default();
+            let mut row = row.as_table().unwrap().clone();
+            let new = match t { "lights" => "headlights", "decoy" => "flares", "gear" => "wheels", _ => continue };
+            row.insert("t".into(), new.into());
+            rows.push(toml::Value::Table(row));
+        }
+        assert!(rows.len() >= 3);
+        mine.insert("bind".into(), toml::Value::Array(rows));
+        let mut all = read(&toml::to_string(&mine).unwrap()).unwrap();
+        assert!(all.iter().all(|b| ["lights", "decoy", "gear"].contains(&b.id.as_str())), "{:?}", all.iter().map(|b| (&b.label, &b.id)).collect::<Vec<_>>());
+        assert_eq!(find("lights").label, "lights");
+        all.extend(ours.clone());
+        let mut m = Mapper::new(all);
+        let place = Place { context: Context::Ship, tags: vec!["flying"], ..Place::default() };
+        let mut hud = super::Hud::default();
+        let mut p = None;
+        for n in 0..40 {
+            let t = 1.0 + f64::from(n) * 0.02;
+            m.step(t, &crate::pad::Input { sticks: [128; 4], ..Default::default() }, place.clone());
+            p = Some(hud.step(t, 0, &m, true, false));
+        }
+        let mut p = p.unwrap();
+        mark(&mut p, &Facts { lights: Some(true), gear: Some(false), decoys: Some(24), nav: Some(false), ..Facts::default() });
+        let tile = |label: &str| p.chips.iter().find(|c| c.label.starts_with(label)).unwrap_or_else(|| panic!("{label}: {:?}", p.chips));
+        assert!(tile("headlights").mark.is_some_and(|m| m.on) && tile("wheels").mark.is_some_and(|m| !m.on));
+        assert_eq!(tile("flares").label, "flares: 24");
+        // In NAV the counter goes, by whatever name.
+        mark(&mut p, &Facts { nav: Some(true), ..Facts::default() });
+        assert!(!p.chips.iter().any(|c| c.label.starts_with("flares")));
     }
 
     #[test]

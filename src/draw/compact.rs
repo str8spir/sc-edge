@@ -245,7 +245,7 @@ pub fn fits(p: &Panel) -> bool {
     p.chips.iter().all(|c| c.buttons != 0)
 }
 
-pub fn draw(fonts: &Fonts, p: &Panel, scale: f32) -> Picture {
+pub fn parts(fonts: &Fonts, p: &Panel, scale: f32, split: bool) -> Parts {
     let chips = pills(&p.chips);
     let mut slots: [[Option<&Pill>; 4]; 2] = [[None; 4]; 2];
     let mut triggers: [Option<&Pill>; 2] = [None; 2];
@@ -304,9 +304,6 @@ pub fn draw(fonts: &Fonts, p: &Panel, scale: f32) -> Picture {
     let room = lines.len().max(2) as f32 * (EXTRA_HIGH + 4.0);
     let above = HIGH + 20.0;
     let high = above + cluster + 8.0 + room;
-    let (w, h) = ((WIDTH * scale) as usize, (high * scale) as usize);
-    let mut cv = Canvas { pic: Picture { w, h, rgba: vec![0; w * h * 4] }, s: scale };
-
     let flying = fonts.maker.filter(|_| p.tone != crate::hud::Tone::Alert);
     let look = fonts.maker.unwrap_or(Maker { colour: fonts.look.accent(p.accent), cut: (7.0, 7.0), round: 0.0 });
     let accent = flying.map_or_else(|| fonts.look.accent(p.accent), |m| m.colour);
@@ -315,17 +312,24 @@ pub fn draw(fonts: &Fonts, p: &Panel, scale: f32) -> Picture {
     let used = lines.len() as f32 * (EXTRA_HIGH + 4.0);
     let top = high - used - 8.0 - cluster;
     let x0 = (WIDTH - ALL) / 2.0;
+    // Apart, what stands under the clusters goes above them, where its number of lines moves nothing else.
+    let (top, high) = if split { (above + room + 8.0, above + room + cluster + 16.0) } else { (top, high) };
+    let side = |x: f32| [x - 10.0, top - 8.0, SIDE + 20.0, cluster + 16.0];
+    let regions = [[x0 + SIDE, top - 8.0, PLATE + 24.0, cluster + 16.0], side(x0), side(x0 + SIDE + PLATE + 24.0), [x0 - 60.0, 0.0, ALL + 120.0, above + room + 4.0]];
+    let mut cv = Sheets::new((WIDTH, high), split.then_some(regions), scale);
     for (side, left) in [x0, x0 + SIDE + PLATE + 24.0].into_iter().enumerate() {
         for i in 0..4 {
             let Some(one) = slots[side][i] else { continue };
             let (dx, row) = [((CW + 6.0) / 2.0, 0.0), (0.0, 1.0), (CW + 6.0, 1.0), ((CW + 6.0) / 2.0, 2.0)][i];
             let name = [DPAD, FACE][side][i];
             let sign = NAMES.iter().position(|n| n.0 == name).expect("a button");
-            cell(&mut cv, fonts, p, one, sign, [left + dx, top + row * (cell_high + 4.0), CW, cell_high], look, accent);
+            cell(cv.on(LEFT + side), fonts, p, one, sign, [left + dx, top + row * (cell_high + 4.0), CW, cell_high], look, accent);
         }
     }
 
     // The mode in the middle, with what the triggers do.
+    let all = &mut cv;
+    let cv = all.on(MIDDLE);
     let px = x0 + SIDE + 12.0;
     let item = p.sub == "ITEM";
     let warning = ["NOT HIDDEN", "NO CONTROLLER", "NO GAME", "OFF"].iter().any(|w| p.status.contains(w));
@@ -388,35 +392,22 @@ pub fn draw(fonts: &Fonts, p: &Panel, scale: f32) -> Picture {
         let (text, size) = fit(&fonts.text, &label, 13.0, 9.5, line[2] - 40.0);
         cv.text(&fonts.text, line[0] + 32.0, line[1] + 14.0, &text, size, WHITE);
         if let Some((_, colour)) = calling {
-            glow(&mut cv, line, colour, p.beat);
+            glow(cv, line, colour, p.beat);
         }
     }
 
-    let mut y = whole + cluster + 8.0;
+    let cv = all.on(MORE);
+    let mut y = if split { above + room - used } else { whole + cluster + 8.0 };
     for (line, wide) in &lines {
         let mut x = (WIDTH - wide) / 2.0;
         for (e, w) in line {
-            extra(fonts, p, e, Some((&mut cv, x, y, look, accent)));
+            extra(fonts, p, e, Some((cv, x, y, look, accent)));
             x += w + 5.0;
         }
         y += EXTRA_HIGH + 4.0;
     }
 
     // What matters for the moment, just above.
-    let pops = pills(&p.pops);
-    if !pops.is_empty() {
-        let widths: Vec<f32> = pops.iter().map(|x| pill_width(fonts, x, 0)).collect();
-        let all = widths.iter().sum::<f32>() + GAP * (widths.len() - 1) as f32;
-        let mut x = (WIDTH - all) / 2.0;
-        let y = whole - HIGH - 10.0;
-        for (one, wide) in pops.iter().zip(&widths) {
-            cv.round([x, y, *wide, HIGH], HIGH / 2.0, HIGH / 2.0, [DEEP[0], DEEP[1], DEEP[2]], DEEP[3], None);
-            pill(&mut cv, fonts, one, 0, x, y, accent, None);
-            if let Some((_, colour)) = p.glow.filter(|g| one.buttons != 0 && g.0 & one.buttons == one.buttons) {
-                glow(&mut cv, [x, y, *wide, HIGH], colour, p.beat);
-            }
-            x += wide + GAP;
-        }
-    }
-    cv.pic
+    alerts(cv, fonts, p, WIDTH / 2.0, if split { above + room - used } else { whole } - HIGH - 10.0, accent);
+    std::mem::replace(all, Sheets { all: Vec::new(), split }).done()
 }

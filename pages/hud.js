@@ -6,7 +6,9 @@ const CASES = [["weapon", "On foot, weapon out"], ["hands", "On foot, empty hand
 /** Ships to look at the HUD in: the maker changes its colour and corners. */
 const SHIPS = [["DRAK_Cutter", "Drake"], ["ANVL_Hornet", "Anvil"], ["ORIG_300i", "Origin"], ["AEGS_Gladius", "Aegis"], ["RSI_Aurora", "RSI"]];
 const HINTS = {
-  compact: "Laid out like the controller", ring: "In a circle, out of the middle", rails: "Two columns at the sides", strip: "The rows you had before",
+  compact: "Laid out like the controller", keys: "Two dials with the buttons on them", orbit: "Round keys on a thin ring", core: "One instrument, every button about it", cluster: "An instrument for each hand",
+  ring: "Two dials with pictures", line: "One bar at the bottom", rails: "Two columns at the sides", strip: "The rows you had before",
+  "finish-solid": "Dark behind every word", "finish-glass": "More of the game shows", "finish-hologram": "Drawn in light", "finish-bare": "Only words and signs",
   "detail-quiet": "Signs only, words when they matter", "detail-compact": "Signs with short words", "detail-full": "Hold and double press as well",
 };
 let shown = "weapon", ship = SHIPS[0][0], real = false;
@@ -110,8 +112,9 @@ export default async function (root, app, page) {
     const picture = el("img", { className: "preview", alt: "Preview of the HUD", src: address() });
     const again = () => (picture.src = address());
     redraw.push(again);
-    let was = JSON.stringify([app.value("hud.design"), app.value("hud.detail")]);
-    app.on("state", () => { const now = JSON.stringify([app.value("hud.design"), app.value("hud.detail")]); if (now !== was) { was = now; again(); } });
+    const chosen = () => JSON.stringify(["design", "detail", "finish", "curve"].map((k) => app.value(`hud.${k}`)));
+    let was = chosen();
+    app.on("state", () => { const now = chosen(); if (now !== was) { was = now; again(); } });
     const pick = el("select", { "aria-label": "Situation", onchange: () => { shown = pick.value; again(); } }, CASES.map(([v, n]) => el("option", { value: v, selected: v === shown }, n)));
     root.append(el("section", {}, el("h3", {}, "Preview"), el("div", { className: "bar" }, pick), picture, size()), tiles(), colours(), pictures());
     return;
@@ -150,7 +153,7 @@ export default async function (root, app, page) {
   function pictured(c) {
     const id = `${page.id}.${c.key}`;
     const thumbs = {};
-    const more = (o) => (c.key === "design" ? `&design=${o}&detail=${app.value("hud.detail")}` : `&design=compact&detail=${o}`);
+    const more = (o) => (c.key === "design" ? `&design=${o}&detail=${app.value("hud.detail")}` : c.key === "finish" ? `&design=${app.value("hud.design")}&finish=${o}` : `&design=compact&detail=${o}`);
     const card = (o) => { thumbs[o] = el("canvas", { width: 1, height: 1 }); return [el("span", { className: "thumb" }, thumbs[o]), el("b", {}, app.said(o)), el("small", {}, HINTS[c.key === "design" ? o : `${c.key}-${o}`] ?? "")]; };
     const pick = async (o) => { app.state().values[id].value = o; paint(); await app.set(id, o); };
     const group = app.choices(c.label, c.options, app.value(id), pick, card);
@@ -173,12 +176,12 @@ export default async function (root, app, page) {
   // A new size is looked at as it will be.
   let sized = h.file.scale;
   redraw.push(bar, () => { if (h.file.scale !== sized) { sized = h.file.scale; real = true; zoom.show("real-size"); fit(); } else paint(); });
-  const look = () => JSON.stringify(["design", "detail", "status"].map((k) => app.value(`hud.${k}`)));
+  const look = () => JSON.stringify(["design", "detail", "status", "finish", "curve"].map((k) => app.value(`hud.${k}`)));
   let was = look();
   app.on("state", () => { const now = look(); if (now !== was) { was = now; paint(); } });
 
   // The designs by picture; whatever else the page's file has, as rows.
-  const byPicture = ["design", "detail"];
+  const byPicture = ["design", "finish", "detail"];
   const all = page.section.flatMap((s) => s.control);
   const rest = page.section.map((s) => ({ ...s, control: s.control.filter((c) => !byPicture.includes(c.key)) })).filter((s) => s.control.length);
   root.append(el("section", { className: "wide look" }, cases, stage, size(), byPicture.map((k) => all.find((c) => c.key === k)).filter(Boolean).map(pictured)),

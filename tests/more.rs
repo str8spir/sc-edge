@@ -357,3 +357,55 @@ fn the_small_lights_are_a_gauge() {
     assert_eq!(now(true, 2.0), Some(5));
     assert_eq!(now(false, 3.0), Some(0), "switched off, they go out");
 }
+
+#[test]
+fn the_ground_ticks_quicker_and_hovering_is_silent() {
+    let (mut e, none) = (Engine::default(), Held::empty());
+    e.strengths.engine = 0.0;
+    let ship = |height: f32, fall: f32| seated(Ship { name: "Gladius".into(), class: "AEGS_Gladius".into(), master: 2, gear: Some(sc_edge::snapshot::Gear::Deployed as i32), height: Some(height), fall, speed: 8.0, ..Ship::default() });
+    // How often the light motor starts in three seconds.
+    let mut count = |from: f64, s: &Snapshot| {
+        let (mut n, mut was) = (0, 0);
+        for k in 0..300 {
+            let now = e.step(from + f64::from(k) * 0.01, Some(s), &none, [0, 0]).out.motors[1];
+            n += u32::from(now > 40 && was <= 40);
+            was = now;
+        }
+        n
+    };
+    let far = count(0.0, &ship(140.0, 4.0));
+    let near = count(10.0, &ship(12.0, 3.0));
+    assert!((2..=4).contains(&far) && near >= 10, "{far} {near}");
+    assert_eq!(count(20.0, &ship(12.0, 0.0)), 0, "hovering");
+    assert_eq!(count(30.0, &ship(400.0, 9.0)), 0, "high up");
+    e.strengths.landing = 0.0;
+    let mut most = 0;
+    for k in 0..300 {
+        most = most.max(e.step(40.0 + f64::from(k) * 0.01, Some(&ship(12.0, 3.0)), &none, [0, 0]).out.motors[1]);
+    }
+    assert_eq!(most, 0, "switched off");
+}
+
+#[test]
+fn a_heart_is_felt_out_of_breath_and_a_breath_with_little_air() {
+    let (mut e, none) = (Engine::default(), Held::empty());
+    let at = |heart, oxygen| Snapshot { heart, oxygen: Some(oxygen), breathable: Some(false), ..foot(1.0) };
+    let (_, rest) = run(&mut e, 0.0, &at(60.0, 1.0), &none, [0, 0]);
+    let (_, walk) = run(&mut e, 2.0, &at(100.0, 1.0), &none, [0, 0]);
+    let (_, sprint) = run(&mut e, 4.0, &at(145.0, 1.0), &none, [0, 0]);
+    assert!(rest == 0 && walk == 0 && (30..90).contains(&sprint), "{rest} {walk} {sprint}");
+    // Breaths swell and ebb: over a whole one the motors reach nothing and something.
+    let level = |e: &mut Engine, from: f64, oxygen| {
+        let all: Vec<u8> = (0..600).map(|n| { let m = e.step(from + f64::from(n) * 0.01, Some(&at(60.0, oxygen)), &none, [0, 0]).out.motors; m[0].max(m[1]) }).collect();
+        (*all.iter().min().unwrap(), *all.iter().max().unwrap())
+    };
+    assert_eq!(level(&mut e, 10.0, 0.6), (0, 0));
+    let (_, some) = level(&mut e, 20.0, 0.35);
+    let (none_left, more) = level(&mut e, 30.0, 0.1);
+    assert!(some > 20 && more > some && more < 110 && none_left == 0, "{some} {more}");
+    e.strengths.body = 0.0;
+    assert_eq!(level(&mut e, 40.0, 0.1), (0, 0));
+    // Hurt, the heart is a warning and stays.
+    let (_, hurt) = run(&mut e, 50.0, &Snapshot { heart: 110.0, ..foot(0.25) }, &none, [0, 0]);
+    assert!(hurt > 60, "{hurt}");
+}

@@ -19,7 +19,7 @@ pub fn commands(fonts: &Fonts, list: &[Command], ready: bool, verdict: Option<Ve
     let wide = EDGE * 2.0 + across as f32 * (CELL[0] + GAP) - GAP;
     let high = HEAD + rows as f32 * (CELL[1] + 4.0) + 8.0;
     let (w, h) = ((wide * scale) as usize, (high * scale) as usize);
-    let mut cv = Canvas { pic: Picture { w, h, rgba: vec![0; w * h * 4] }, s: scale };
+    let mut cv = Canvas::new(w, h, scale);
     cv.round([0.0, 0.0, wide, high], 14.0, 14.0, [DEEP[0], DEEP[1], DEEP[2]], 205, None);
     cv.round([0.6, 0.6, wide - 1.2, high - 1.2], 14.0, 14.0, accent, 90, Some(1.2));
     let (title, colour) = match verdict {

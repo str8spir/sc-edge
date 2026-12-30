@@ -26,7 +26,7 @@ fn main() {
         }
         sc_edge::hud::mark(&mut p, &sc_edge::hud::Facts { nav: Some(true), ready: true, lit: true, lights: Some(true), decoys: Some(24), noise: Some(4), ..Default::default() });
         p.pops.clear();
-        draw::on_screen(&fonts, &p, scale, 1600.0)[0].clone().unwrap()
+        draw::on_screen(&fonts, &p, scale, 1600.0, false)[0].clone().unwrap()
     });
     let lift = strip.as_ref().map_or(0, |s| motion::lift(s, scale));
     let panel = |pops: Vec<Chip>, glow| sc_edge::hud::Panel { pops, glow, accent: [86, 214, 255], ..empty() };
@@ -34,7 +34,7 @@ fn main() {
     let mut spent = (0.0, 0);
     for n in 0..(secs * 30.0) as usize {
         let t = n as f64 / 30.0;
-        let tile = |b: u32, how: &str, label: &str| Chip { buttons: b, either: false, how: how.to_owned(), label: label.to_owned(), mark: None };
+        let tile = |b: u32, how: &str, label: &str| Chip::new(b, how, label);
         let bit = sc_edge::buttons::bit;
         let red = [255, 70, 70];
         let (pops, glow, pull) = if has("missile") {

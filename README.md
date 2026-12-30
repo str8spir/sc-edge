@@ -13,9 +13,11 @@
 
 [![The layout following what you are doing](docs/img/layouts.gif)](docs/video/sc-edge-montage.mp4)
 
-**[Watch the full video (about 3 minutes, no sound)](docs/video/sc-edge-montage.mp4)**
+**[Watch the full video (about 3 minutes, no sound)](docs/video/sc-edge-montage.mp4)** (made before 0.27.3)
 
-[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0272) · [Build](#build)
+**New in 0.27.3, not yet tried on Windows or in the game:** nine HUD designs, a HUD you can take apart, red alert, a ship start-up check, check lists, landing by feel and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
+
+[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0273) · [Build](#build)
 
 ## The story
 
@@ -35,7 +37,7 @@ I feel we are 95% there. What is left is the hard part: testing, design, and oth
 
 ### In the game
 
-From testing, with an earlier build. Player names and chat are blurred.
+From testing, with an earlier build and its HUD. Player names and chat are blurred.
 
 | On foot | In a ship |
 |---|---|
@@ -45,9 +47,9 @@ From testing, with an earlier build. Player names and chat are blurred.
 | **Inventory** | **Star map** |
 | ![HUD in the inventory](docs/img/ingame-inventory.jpg) | ![HUD on the star map](docs/img/ingame-starmap.jpg) |
 
-### Four HUD designs
+### Nine HUD designs
 
-![Compact, Ring, Rails and Strip](docs/img/hud-designs.png)
+![The nine HUD designs, drawn by the app](docs/img/hud-designs.png)
 
 ![The strip in different situations](docs/hud.png)
 
@@ -112,13 +114,27 @@ One person plays with it on one PC. **(new)** marks what has not been tried in t
 ### HUD
 
 - Shows the buttons that work at this moment, and whether things like lights, gear, wings, power or helmet are on.
-- **Four designs:** Compact (laid out like the pad), Ring, Rails and Strip. A different one can be used on foot, in ships and in ground vehicles.
+- **Nine designs (new):** Compact, Keys, Orbit, Core, Cluster, Classic ring, Line, Rails and Strip. A different one can be used on foot, in ships and in ground vehicles.
+- **(new)** Four finishes (solid, glass, hologram, bare), seven ways to change layers, and a visor curve.
+- **(new)** Take the HUD apart: left hand, right hand, middle and the rest are boxes of their own to drag and size. Every design keeps its own arrangement.
 - Three amounts of detail: quiet, compact, full.
 - Health, water and food on foot; shields, hull and fuel in a ship.
 - Takes the colours and corners of your ship's maker.
 - Warnings only while they matter: helmet off with no air, low oxygen, water or food, a new CrimeStat, too many drugs.
 - **Popups (new)** for quantum spool, calibration, ready and arrival, incoming missiles and med pen, in four styles of animation.
+- **(new)** Rest: after ten seconds without news the HUD thins out, and any press or warning brings it back.
 - Drag and resize the boxes on screen. Ctrl+Alt+H or L3+R3 hides them.
+
+### Moments (all new)
+
+- **Red alert:** with a missile on its way everything else fades and the decoy button stands large, with how many are left.
+- **Ship start-up:** take a pilot's seat and its systems are checked line by line while the dials sweep.
+- **What a hit cost you:** shields, hull or health drop at once, and the lost part drains away in red.
+- **Check lists** for take-off, landing, before a jump and leaving. The game's data ticks a line; you press every button.
+- **Landing by feel:** height and sink rate above the HUD, and ticks in the grips that quicken as the ground nears.
+- **Contract line:** what is next, how far and how long is left.
+- **Breath and heartbeat** you feel when out of breath or low on oxygen.
+- **Co-pilot voice:** 23 short lines in four voices, in the headset or the controller's speaker, or off.
 
 ### Triggers, rumble and lights
 
@@ -171,6 +187,7 @@ One person plays with it on one PC. **(new)** marks what has not been tried in t
 | [PetitCastor/inventory-tracker](https://github.com/PetitCastor/inventory-tracker) | Sample log lines for the tests |
 | [HidHide](https://github.com/nefarius/HidHide) and [ViGEmBus](https://github.com/nefarius/ViGEmBus) by Nefarius | Hiding the real pad, and the virtual one |
 | [Vosk](https://alphacephei.com/vosk) | Voice commands |
+| [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) | The co-pilot's recorded lines (synthetic voices, not real people) |
 | NVIDIA Parakeet, run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Typing by voice |
 | [OpenVR](https://github.com/ValveSoftware/openvr) and OpenKneeboard | The HUD in the headset |
 
@@ -213,7 +230,7 @@ voice, downloads NVIDIA's Parakeet model (CC BY 4.0) and sherpa-onnx (about 680 
 Cross-building from Linux: add `--target x86_64-pc-windows-gnu` (needs `mingw-w64`).
 `cargo run --example preview <existing folder>` draws the HUD pictures without the game.
 
-## How to use it (version 0.27.2)
+## How to use it (version 0.27.3)
 
 ### Before the first start
 

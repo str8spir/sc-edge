@@ -60,6 +60,47 @@ options = ["r1-held", "mute-held", "off"]
 default = "r1-held"
 
 [[section]]
+title = "Co-pilot"
+help = "A few short words when they matter: a missile, shields down, fuel at twenty, ten seconds to arrival, the gear still up. Recorded beforehand; it never listens and presses nothing."
+
+[[section.control]]
+key = "pilot"
+type = "choice"
+label = "Where it speaks"
+options = ["headset", "controller", "off"]
+default = "headset"
+help = "Headset: where Windows plays the game. Controller: the pad's own speaker, which needs finer haptics on the Haptics page; until then you hear it in the headset."
+
+[[section.control]]
+key = "pilot_voice"
+type = "choice"
+label = "Voice"
+options = ["Sarah", "Emma", "George", "Michael"]
+default = "Sarah"
+
+[[section.control]]
+key = "pilot-try"
+type = "button"
+label = "Hear it"
+
+[[section.control]]
+key = "pilot_volume"
+type = "slider"
+label = "How loud"
+default = 70
+min = 10
+max = 100
+step = 5
+unit = "%"
+
+[[section.control]]
+key = "pilot_heights"
+type = "toggle"
+label = "Calls the heights when you land"
+default = true
+help = "One hundred, fifty, twenty, ten, touchdown."
+
+[[section]]
 title = "Typing by voice"
 help = "In a text box with the pad keyboard up (Mute + D-pad up for chat, L1 held in the inventory, mobiGlas and the map): hold R1, talk, let go. It is typed, not sent. L2 takes it back."
 

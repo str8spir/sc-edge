@@ -214,6 +214,8 @@ pub enum How {
 
 #[derive(Clone, Debug)]
 pub struct Bind {
+    /// What it is, whatever you call it: the label of the same thing in the app's own table.
+    pub id: String,
     pub buttons: Buttons,
     /// The button that completes the combination.
     pub last: usize,
@@ -310,6 +312,21 @@ pub const OWN: &str = include_str!("controls.toml");
 const PLACES: [&str; 27] = ["contacts", "mobiglas", "starmap", "aiming", "inventory", "melee", "grenade", "pen", "item", "hands", "foot", "ship", "turret", "car", "eva", "menu", "seated", "safe", "weapon", "medical", "tool", "tractor", "mining", "salvage", "scanning", "missiles", "quantum"];
 
 pub fn read(text: &str) -> Result<Vec<Bind>, String> {
+    static OURS: std::sync::OnceLock<Vec<Bind>> = std::sync::OnceLock::new();
+    let ours = OURS.get_or_init(|| rows(OWN).unwrap_or_default());
+    let mut all = rows(text)?;
+    for b in all.iter_mut().filter(|b| !ours.iter().any(|o| o.label == b.label)) {
+        // Renamed, or moved to another button and renamed: the same action in the same situation.
+        let meets = |o: &&Bind| o.act == b.act && o.game == b.game && o.sheet == b.sheet && !o.label.is_empty() && (o.places.is_empty() || b.places.is_empty() || o.places.iter().any(|p| b.places.contains(p)));
+        let same = ours.iter().filter(meets).max_by_key(|o| (o.buttons == b.buttons, o.how == b.how));
+        if let Some(o) = same.filter(|o| !matches!(&o.act, Act::Keys(k) if k.is_empty())) {
+            b.id.clone_from(&o.label);
+        }
+    }
+    Ok(all)
+}
+
+fn rows(text: &str) -> Result<Vec<Bind>, String> {
     let file: File = toml::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
     file.bind
         .into_iter()
@@ -333,6 +350,7 @@ pub fn read(text: &str) -> Result<Vec<Bind>, String> {
                 how,
                 // A voice row of your own from before 0.27.1 says "none", as any button that does nothing.
                 act: act(if r.game == "sc-edge/voice" && r.act == "none" { "voice" } else { &r.act }).ok_or_else(|| bad(&format!("unknown action \"{}\"", r.act)))?,
+                id: r.t.clone(),
                 label: r.t,
                 places: r.places,
                 sheet: match r.layer.as_str() {

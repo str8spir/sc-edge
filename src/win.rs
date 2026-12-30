@@ -170,7 +170,8 @@ pub struct Hider {
     was_on: bool,
     hidden: bool,
     /// An older HidHide: the pad went into its lasting list, noted here until it is taken out again.
-    lasting: Option<(String, PathBuf)>,
+    lasting: Vec<String>,
+    note: PathBuf,
 }
 
 impl Hider {
@@ -222,17 +223,17 @@ impl Hider {
         if device == INVALID_HANDLE_VALUE {
             return Err(format!("HidHide does not answer ({}). Close its settings window if it is open", std::io::Error::last_os_error()));
         }
-        Ok(Hider { device, was_on: false, hidden: false, lasting: None })
+        Ok(Hider { device, was_on: false, hidden: false, lasting: Vec::new(), note: PathBuf::new() })
     }
 
     fn error(what: &str) -> String {
         format!("{what} ({})", std::io::Error::last_os_error())
     }
 
-    /// Takes the noted pad out of HidHide's lasting list and puts its main switch back.
-    fn take_out(&self, instance: &str, note: &Path, was_on: bool) -> Result<(), String> {
+    /// Takes the noted pads out of HidHide's lasting list and puts its main switch back.
+    fn take_out(&self, instances: &[String], note: &Path, was_on: bool) -> Result<(), String> {
         let mut list = self.list(GET_BLACKLIST).ok_or_else(|| Self::error("HidHide did not give its device list"))?;
-        list.retain(|d| !d.eq_ignore_ascii_case(instance));
+        list.retain(|d| !instances.iter().any(|i| d.eq_ignore_ascii_case(i)));
         self.call(SET_BLACKLIST, &Self::multi(&list), &mut []).ok_or_else(|| Self::error("HidHide did not take the pad out of its list"))?;
         if !was_on {
             self.call(SET_ACTIVE, &[0], &mut []);
@@ -245,14 +246,16 @@ impl Hider {
     pub fn restore(note: &Path) -> Result<bool, String> {
         let Ok(text) = std::fs::read_to_string(note) else { return Ok(false) };
         let mut lines = text.lines();
-        let (Some(instance), Some(was)) = (lines.next(), lines.next()) else { return Ok(false) };
-        Self::open()?.take_out(instance, note, was == "on")?;
+        let (Some(first), Some(was)) = (lines.next(), lines.next()) else { return Ok(false) };
+        let all: Vec<String> = std::iter::once(first).chain(lines).filter(|l| !l.is_empty()).map(str::to_owned).collect();
+        Self::open()?.take_out(&all, note, was == "on")?;
         Ok(true)
     }
 
-    /// Lets this program through, then hides the pad at `instance` from everything else.
-    pub fn hide(instance: &str, note: &Path) -> Result<Self, String> {
+    /// Lets this program through, then hides the pads at `instances` from everything else.
+    pub fn hide(instances: &[String], note: &Path) -> Result<Self, String> {
         let mut h = Self::open()?;
+        h.note = note.to_owned();
         if h.switch(GET_INVERSE).ok_or_else(|| Self::error("HidHide did not say how its list works"))? {
             return Err("HidHide's application list is inverted; the app leaves it alone".into());
         }
@@ -264,38 +267,44 @@ impl Hider {
             h.call(SET_WHITELIST, &Self::multi(&allowed), &mut []).ok_or_else(|| Self::error("HidHide did not take this program into its list"))?;
         }
         h.was_on = h.switch(GET_ACTIVE).ok_or_else(|| Self::error("HidHide did not say whether it is on"))?;
-        // Newer versions can hide a pad for just as long as this program lives.
-        if h.call(ADD_SESSION, &Self::multi(&[instance.to_owned()]), &mut []).is_none() {
-            let mut list = h.list(GET_BLACKLIST).ok_or_else(|| Self::error("HidHide did not give its device list"))?;
-            // One already there was put there by you; it stays.
-            if !list.iter().any(|d| d.eq_ignore_ascii_case(instance)) {
-                // Noted first, so that it can be undone even after a crash.
-                let was = if h.was_on { "on" } else { "off" };
-                std::fs::write(note, format!("{instance}\n{was}\n")).map_err(|e| format!("{} cannot be written: {e}", note.display()))?;
-                h.lasting = Some((instance.to_owned(), note.to_owned()));
-                list.push(instance.to_owned());
-                h.call(SET_BLACKLIST, &Self::multi(&list), &mut []).ok_or_else(|| Self::error("HidHide did not take the pad into its list"))?;
-            }
-        }
+        h.also(instances)?;
         h.hidden = true;
         if !h.was_on {
             h.call(SET_ACTIVE, &[1], &mut []).ok_or_else(|| Self::error("HidHide could not be switched on"))?;
         }
         Ok(h)
     }
+
+    /// Hides more of them.
+    pub fn also(&mut self, instances: &[String]) -> Result<(), String> {
+        // Newer versions can hide a pad for just as long as this program lives.
+        if self.call(ADD_SESSION, &Self::multi(instances), &mut []).is_some() {
+            return Ok(());
+        }
+        let mut list = self.list(GET_BLACKLIST).ok_or_else(|| Self::error("HidHide did not give its device list"))?;
+        // One already there was put there by you; it stays.
+        let new: Vec<String> = instances.iter().filter(|i| !list.iter().any(|d| d.eq_ignore_ascii_case(i))).cloned().collect();
+        if new.is_empty() {
+            return Ok(());
+        }
+        list.extend(new.iter().cloned());
+        self.lasting.extend(new);
+        // Noted first, so that it can be undone even after a crash.
+        let was = if self.was_on { "on" } else { "off" };
+        let more: String = self.lasting[1..].iter().map(|i| format!("{i}\n")).collect();
+        std::fs::write(&self.note, format!("{}\n{was}\n{more}", self.lasting[0])).map_err(|e| format!("{} cannot be written: {e}", self.note.display()))?;
+        self.call(SET_BLACKLIST, &Self::multi(&list), &mut []).ok_or_else(|| Self::error("HidHide did not take the pad into its list"))?;
+        Ok(())
+    }
 }
 
 impl Drop for Hider {
     fn drop(&mut self) {
-        match &self.lasting {
-            Some((instance, note)) => {
-                let _ = self.take_out(instance, note, self.was_on);
-            }
+        if !self.lasting.is_empty() {
+            let _ = self.take_out(&self.lasting, &self.note, self.was_on);
+        } else if self.hidden && !self.was_on {
             // A pad hidden for this run comes back by itself; the main switch is put back here.
-            None if self.hidden && !self.was_on => {
-                self.call(SET_ACTIVE, &[0], &mut []);
-            }
-            None => {}
+            self.call(SET_ACTIVE, &[0], &mut []);
         }
         // SAFETY: opened above, closed once.
         unsafe { CloseHandle(self.device) };

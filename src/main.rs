@@ -80,7 +80,22 @@ fn run() -> Result<(), String> {
     if !demo && (!sc_edge::win::only_one() || c.dbox && std::net::TcpListener::bind(("127.0.0.1", c.dbox_port)).is_err()) {
         return Err(format!("SC Edge is already running (or something else holds port {}). Close the other window, then start this one.", c.dbox_port));
     }
-    let notes = Notes(Arc::new(Mutex::new(std::fs::File::create(dir.join("sc-edge.log")).ok())), Instant::now());
+    // The last run's log stays beside the new one: what went wrong is often asked for after a restart.
+    let log = dir.join("sc-edge.log");
+    let _ = std::fs::rename(&log, dir.join("sc-edge.old.log"));
+    let notes = Notes(Arc::new(Mutex::new(std::fs::File::create(log).ok())), Instant::now());
+    {
+        // A fault goes into the log too, not only into a window that closes.
+        let (notes, usual) = (notes.clone(), std::panic::take_hook());
+        std::panic::set_hook(Box::new(move |fault| {
+            if let Ok(mut f) = notes.0.try_lock() {
+                if let Some(f) = f.as_mut() {
+                    let _ = writeln!(f, "[{:8.2}] FAULT in {}: {fault}", notes.1.elapsed().as_secs_f64(), std::thread::current().name().unwrap_or("a helper"));
+                }
+            }
+            usual(fault);
+        }));
+    }
 
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().map_err(|e| e.to_string())?;
     let (mut game, mut direct) = (None, None);
@@ -181,6 +196,7 @@ fn run() -> Result<(), String> {
     // The fire mode each weapon is taken to be in, by its number.
     let (mut modes, mut era) = (std::collections::HashMap::<u64, u8>::new(), 0);
     let mut seat = context::Seat::default();
+    let (mut seated, mut hurt) = (sc_edge::moments::Seat::default(), sc_edge::moments::Hurt::default());
     let mut drive = sc_edge::drive::Drive::default();
     let mut told_drive = None;
     let mut pads = Pads::new()?;
@@ -196,10 +212,9 @@ fn run() -> Result<(), String> {
     });
     let base_scale = overlay::scale(draw::WIDTH);
     let mut window_scale = base_scale * fonts.look.scale();
-    let mut span = draw::WIDTH;
     let (mut finger, mut peek_until) = (None::<f64>, f64::MIN);
-    // The strip, or the middle of the rails and their two sides.
-    let windows: [Shown; 3] = Default::default();
+    // The HUD in one piece, or in its parts.
+    let windows: [Shown; 4] = Default::default();
     if c.display != "off" {
         // Where you put the boxes, beside the versions' folders like the rest of yours.
         let layout = user.join("layout.txt");
@@ -207,7 +222,7 @@ fn run() -> Result<(), String> {
             let _ = std::fs::copy(dir.join("sc-layout.txt"), &layout);
         }
         overlay::keep_in(layout);
-        for (slot, shown) in [overlay::STRIP, overlay::LEFT, overlay::RIGHT].into_iter().zip(&windows) {
+        for (slot, shown) in overlay::HUD.into_iter().zip(&windows) {
             overlay::start(slot, &c.display, shown.clone());
         }
     }
@@ -217,7 +232,7 @@ fn run() -> Result<(), String> {
     }
     let popups = sc_edge::popups::Popups::start(popup_box);
     // What was last sent there, and since when the settings window's try is running.
-    let (mut told_popups, mut try_popups) = (None, None::<Instant>);
+    let (mut told_popups, mut try_popups, mut try_moments) = (None, None::<Instant>, None::<Instant>);
     let mut told_pull = 0;
     let talk: Shown = Arc::default();
     let (presses_box, alert_box, keys_box): (Shown, Shown, Shown) = Default::default();
@@ -237,6 +252,10 @@ fn run() -> Result<(), String> {
     let (mut editing, mut layout_key_was, mut told_boxes) = (false, false, (None::<String>, None::<String>, false));
     // The HUD in the headset. Its options are the settings window's "VR" page.
     let headset = Headset::default();
+    let screen = sc_edge::screen::Screen::start(fonts.clone(), windows, headset.clone());
+    let mut told_how = None;
+    // Its settings, read again only when one was changed.
+    let mut hud_set = (u64::MAX, [true; 4], draw::change::Change::default(), draw::change::Finish::default(), 0.0f32, None, true);
     let mut vr_link = Link::new(&settings, &c);
     vr_link.step(&headset, &settings, c.vr == "off", || draw::boxed(&fonts, "SC Edge: the HUD sits here", false, 3.0));
     {
@@ -311,7 +330,7 @@ fn run() -> Result<(), String> {
     }
 
     let mut engine = Engine::default();
-    engine.strengths = strengths(&c);
+    engine.strengths = strengths(&c, &settings);
     engine.gauge = settings.flag("haptics.lamps");
     engine.wall = settings.flag("play.wall");
     engine.hold = sc_edge::engine::Hold::named(&settings.text("haptics.tractor_hold"));
@@ -319,6 +338,12 @@ fn run() -> Result<(), String> {
     // Plays what the settings window tries out, so that your buttons and the HUD stay with the game.
     let (mut bench, mut benched) = (Engine::default(), false);
     let mut notices = sc_edge::notices::Notices::default();
+    let (mut told_step, mut told_ground) = (None, false);
+    let mut told_moment = (None::<u32>, false, Vec::new());
+    let (mut routine, mut contract, mut copilot) = (sc_edge::routine::Routine::default(), sc_edge::contract::Line::default(), sc_edge::copilot::Copilot::default());
+    let mut try_voice = false;
+    #[cfg(windows)]
+    let talker = sc_edge::voice::speaker::Talker::start();
     let mut told_lamps = ([0; 10], None);
     let mut told_effects = None;
     let mut walk = demo::Walk::default();
@@ -326,10 +351,7 @@ fn run() -> Result<(), String> {
     let mut looked: Option<Instant> = None;
     let mut input = Input::default();
     let (mut told_panel, mut told_place) = (None, String::new());
-    let (mut told_strip, mut last_look) = (None::<hud::Panel>, None::<hud::Panel>);
-    // The strip as last drawn, and the fade on its way to it: from what, since when, last step.
-    let mut shown: [Option<draw::Picture>; 3] = Default::default();
-    let mut fade: Option<([Option<draw::Picture>; 3], Instant, Instant)> = None;
+    let mut last_look = None::<hud::Panel>;
     #[cfg(windows)]
     let hud_key = config::virtual_keys(&c.hud_key).unwrap_or_default();
     #[cfg_attr(not(windows), allow(unused_mut, unused_variables))]
@@ -361,9 +383,11 @@ fn run() -> Result<(), String> {
                 }
                 "layout-reset" => overlay::reset(),
                 "popups-try" => try_popups = Some(Instant::now()),
+                "moments-try" => try_moments = Some(Instant::now()),
                 _ => {}
             }
         }
+        try_voice |= !settings.take("voice", |n| n == "pilot-try").is_empty();
         vr_link.step(&headset, &settings, c.vr == "off", || draw::boxed(&fonts, "SC Edge: the HUD sits here", false, 3.0));
         const HAPTICS: [&str; 8] = ["stop", "weapon", "gun", "ship", "maker", "feet", "learn_start", "learn_stop"];
         for command in settings.take("haptics", |n| HAPTICS.contains(&n) || demo::SCENES.iter().any(|s| s.name == n)) {
@@ -410,7 +434,7 @@ fn run() -> Result<(), String> {
         if settings.revision() != applied {
             applied = settings.revision();
             take_up(&mut c, &settings);
-            engine.strengths = strengths(&c);
+            engine.strengths = strengths(&c, &settings);
             engine.gauge = settings.flag("haptics.lamps");
             engine.wall = settings.flag("play.wall");
             engine.hold = sc_edge::engine::Hold::named(&settings.text("haptics.tractor_hold"));
@@ -440,7 +464,10 @@ fn run() -> Result<(), String> {
                     Err(e) => notes.say(&format!("Not taken up: {e}")),
                 }
                 match Look::load(&user, |e| notes.say(&e)) {
-                    Ok(l) => fonts.look = l,
+                    Ok(l) => {
+                        fonts.look = l;
+                        screen.fonts(fonts.clone());
+                    }
                     Err(e) => notes.say(&format!("Not taken up: {e}")),
                 }
                 window_scale = base_scale * fonts.look.scale();
@@ -476,7 +503,7 @@ fn run() -> Result<(), String> {
         #[cfg(windows)]
         if wanted && pad.is_some() {
             wanted = false;
-            match Controls::start(&c, &dir, &mut pads, &notes) {
+            match Controls::start(&c, &dir, &user, &notes) {
                 Ok(controls) => out = Some(controls),
                 // No buttons of the app's: the game then has the Edge alone, not everything twice.
                 Err(e) => {
@@ -485,6 +512,12 @@ fn run() -> Result<(), String> {
                     refused = true;
                 }
             }
+        }
+
+        // The Edge may come back another way, by cable or by air: that one is hidden as well.
+        #[cfg(windows)]
+        if let Some(out) = &mut out {
+            out.watch(&notes);
         }
 
         // The game.
@@ -811,7 +844,7 @@ fn run() -> Result<(), String> {
         // commands does it, roughly.
         let heard = {
             use sc_edge::voice::dictate::{tidy, Writer};
-            let by: Option<&mut dyn Writer> = match (better.as_mut(), ears.as_mut()) {
+            let by: Option<&mut dyn Writer> = match (better.as_mut().filter(|b| !b.broken()), ears.as_mut()) {
                 (Some(b), _) => Some(b),
                 (None, Some(e)) => Some(e),
                 _ => None,
@@ -937,12 +970,12 @@ fn run() -> Result<(), String> {
                         notes.say(&e);
                     }
                 }
-                "hud-bigger" => overlay::nudge(overlay::STRIP, 0, 0, 0.1),
-                "hud-smaller" => overlay::nudge(overlay::STRIP, 0, 0, -0.1),
-                "hud-up" => overlay::nudge(overlay::STRIP, 0, -40, 0.0),
-                "hud-down" => overlay::nudge(overlay::STRIP, 0, 40, 0.0),
-                "hud-left" => overlay::nudge(overlay::STRIP, -80, 0, 0.0),
-                "hud-right" => overlay::nudge(overlay::STRIP, 80, 0, 0.0),
+                "hud-bigger" => overlay::nudge(0, 0, 0.1),
+                "hud-smaller" => overlay::nudge(0, 0, -0.1),
+                "hud-up" => overlay::nudge(0, -40, 0.0),
+                "hud-down" => overlay::nudge(0, 40, 0.0),
+                "hud-left" => overlay::nudge(-80, 0, 0.0),
+                "hud-right" => overlay::nudge(80, 0, 0.0),
                 "gyro" => {
                     if let Err(e) = settings.set("play", "gyro", None, Some((!settings.flag("play.gyro")).into())) {
                         notes.say(&e);
@@ -1009,19 +1042,16 @@ fn run() -> Result<(), String> {
             detail,
             snap.as_ref().and_then(|s| s.ship.as_ref()).filter(|_| !step.layer.on_foot()).and_then(|s| draw::maker(&s.class)),
         );
+        let split = settings.flag("hud.split");
+        overlay::show(design.0.name(), sc_edge::screen::stand(design.0, split));
         // The rails stand at the screen's edges, whatever size the HUD has.
         let across = overlay::across().filter(|_| design.0 == draw::Design::Rails).map_or(draw::WIDTH, |px| px / window_scale);
-        if across != span {
-            span = across;
-            told_panel = None;
-        }
-        overlay::fill(design.0 == draw::Design::Rails);
         if design != (fonts.design, fonts.detail, fonts.maker) {
             (fonts.design, fonts.detail, fonts.maker) = design;
-            told_panel = None;
+            screen.fonts(fonts.clone());
         }
         let mut panel = hud.step(t, seen.buttons, &mapper, snap.is_some(), warning);
-        let gauged = fonts.design == draw::Design::Compact && settings.flag("hud.status");
+        let gauged = fonts.design.gauged() && settings.flag("hud.status");
         notices.brief = gauged;
         sc_edge::panel::tell(seen.buttons, mapper.place());
         let pad_word = if pad.is_some() { "EDGE OK" } else { "NO CONTROLLER" };
@@ -1061,7 +1091,21 @@ fn run() -> Result<(), String> {
                 told_lamps = now;
             }
         }
-        let helmet_key = mapper.binds.iter().find(|b| b.label == "helmet").map_or(0, |b| b.buttons);
+        let key = |id: &str| mapper.binds.iter().find(|b| b.id == id).map_or(0, |b| b.buttons);
+        let helmet_key = key("helmet");
+        // What you do with a ship every time, what you came for, and the ground.
+        let approach = engine.approach.filter(|_| settings.flag("hud.landing"));
+        let list = routine.step(t, ship.filter(|_| mapper.place().context == map::Context::Ship), engine.approach.is_some()).filter(|_| settings.flag("hud.lists"));
+        let tracked = game.as_ref().and_then(|(r, _)| r.contract.borrow().current().and_then(|c| c.details.clone())).map(|d| sc_edge::contract::Contract {
+            title: d.title.clone(),
+            objective: d.current_objective.as_ref().map(|o| o.text.clone()).unwrap_or_default(),
+            done: d.objectives_completed,
+            of: d.objectives_total,
+            ends: d.ends_at_unix_ms,
+        });
+        let l1 = sc_edge::buttons::bit("l1");
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        let (contract_line, news) = contract.step(t, tracked.as_ref().filter(|_| snap.is_some()), panel.held & l1 != 0, now);
         let facts = hud::Facts {
             torch: mapper.torch,
             laser: mapper.laser,
@@ -1097,6 +1141,7 @@ fn run() -> Result<(), String> {
             lamp: ship.and_then(|s| s.lamp),
             wall: engine.wall,
             gauges: snap.as_ref().filter(|_| gauged).map_or_else(Vec::new, |s| hud::gauges(s, step.layer.on_foot())),
+            faces: ship.filter(|_| gauged && !step.layer.on_foot()).map_or_else(Vec::new, hud::faces),
             options: if mapper.menu.is_some() {
                 let much = |key: &str| format!("{}%", settings.number(&format!("haptics.{key}")));
                 let on = |v: bool| if v { "on" } else { "off" }.to_owned();
@@ -1106,8 +1151,68 @@ fn run() -> Result<(), String> {
             } else {
                 Vec::new()
             },
+            ground: approach.map(|a| a.line()),
+            gear_up: if approach.is_some_and(|a| a.gear_up && a.height < 100.0) { key("gear") } else { 0 },
+            contract: contract_line.filter(|_| settings.flag("hud.contract")),
+            steps: list.as_ref().map(|l| hud::Steps::of(l, &mapper)),
+            boot: seated.step(t, snap.is_some() && mapper.place().context == map::Context::Ship, ship).filter(|_| settings.flag("hud.boot")),
+            hurt: Some(hurt.step(t, snap.as_ref(), step.layer.on_foot())).filter(|_| settings.flag("hud.hits")).unwrap_or_default(),
+            clears: settings.flag("hud.alarm"),
         };
+        if let Some(test) = &mut test {
+            let step = list.as_ref().map(|l| format!("{}: {}", l.title, l.next().map_or("done", |i| i.word)));
+            if step != told_step {
+                test.event("list", step.as_deref().unwrap_or("-"));
+                told_step = step;
+            }
+            if approach.is_some() != told_ground {
+                test.event("ground", &approach.map_or_else(|| "-".into(), |a| a.line()));
+                told_ground = approach.is_some();
+            }
+            // What came up by itself: a seat's check, a missile, and what hits cost.
+            let moment = (facts.boot.as_ref().map(|b| b.number), warning, facts.hurt.clone());
+            if moment != told_moment {
+                if moment.0.is_some() && moment.0 != told_moment.0 {
+                    test.event("seat", &facts.boot.iter().flat_map(|b| &b.lines).map(|l| format!("{} {}", l.what, l.how)).collect::<Vec<_>>().join(", "));
+                }
+                if moment.1 != told_moment.1 {
+                    test.event("missile", &format!("{} decoys {:?} noise {:?}", if warning { "coming" } else { "gone" }, facts.decoys, facts.noise));
+                }
+                if moment.2 != told_moment.2 && !moment.2.is_empty() {
+                    test.event("hit", &moment.2.iter().map(|(n, v, was)| format!("{n} {was} to {v}")).collect::<Vec<_>>().join(", "));
+                }
+                told_moment = moment;
+            }
+        }
         hud::mark(&mut panel, &facts);
+        // The co-pilot, but not into an open microphone.
+        let output = settings.text("voice.pilot");
+        if !mic_on && (output != "off" || try_voice) {
+            use sc_edge::copilot::{self, Known, Say};
+            use sc_edge::contract::News;
+            let voice = settings.text("voice.pilot_voice");
+            let known = Known {
+                approach: engine.approach,
+                helmet: held.helmet,
+                flying: mapper.place().context == map::Context::Ship,
+                objective: news == Some(News::Objective),
+                minutes: news == Some(News::Minutes(10)),
+                all_set: list.as_ref().is_some_and(|l| l.title == "Take-off" && l.next().is_none()),
+            };
+            let line = copilot.step(t, snap.as_ref(), known, settings.flag("voice.pilot_heights"), |say| copilot::long(&voice, say));
+            if let Some(say) = if std::mem::take(&mut try_voice) { Some(Say::Hello) } else { line } {
+                let loud = settings.number("voice.pilot_volume") as f32 / 100.0;
+                let words = copilot::sound(&voice, say, if output == "controller" { 1.0 } else { loud });
+                let on_pad = output == "controller" && pad.as_mut().is_some_and(|p| p.speak(&words, loud));
+                #[cfg(windows)]
+                if !on_pad {
+                    talker.say(words);
+                }
+                if let Some(test) = &mut test {
+                    test.event("co-pilot", &format!("{say:?}{}", if on_pad { " on the pad" } else { "" }));
+                }
+            }
+        }
         let accent = fonts.maker.map_or_else(|| fonts.look.accent(panel.accent), |m| m.colour());
         panel.status = format!("{}   {pad_word}   {game_word}", mapper.touchpad_word());
         if refused {
@@ -1126,6 +1231,9 @@ fn run() -> Result<(), String> {
             hud_key_was = down;
         }
         // Only you hide the strip: a guess that the game's menu is up once made it vanish in play.
+        if try_moments.is_some_and(|since| !sc_edge::moments::show(since.elapsed().as_secs_f64(), &mut panel)) {
+            try_moments = None;
+        }
         let panel = (!hidden).then_some(panel);
         let (alert, pressed) = test.as_mut().map(|t| t.boxes()).unwrap_or_default();
         #[cfg(windows)]
@@ -1210,65 +1318,51 @@ fn run() -> Result<(), String> {
             told_pull = pulled;
             popups.pull(f32::from(pulled) / 255.0);
         }
-        let up = match &trying {
-            Some((pops, glow, _)) => (pops.clone(), *glow),
-            None if editing => (vec![hud::Chip { buttons: 0, either: false, how: String::new(), label: sample("popups"), mark: None }], None),
-            None => panel.as_ref().map_or_else(Default::default, |p| (p.pops.clone(), p.glow)),
-        };
-        let now_up = Some((up, panel.as_ref().map(|p| (p.accent, p.tone)), style, design));
+        // Hidden, the HUD has only what is being tried, in the last look it had.
+        let look = panel.as_ref().or(last_look.as_ref().filter(|_| trying.is_some() || editing));
+        let up = look.map(|p| {
+            let only = |pops, glow| hud::Panel { pops, glow, steps: None, bars: Vec::new(), alarm: false, ..p.clone() };
+            match &trying {
+                Some((pops, glow, _)) => only(pops.clone(), *glow),
+                None if editing => only(vec![hud::Chip::new(0, "", &sample("popups"))], None),
+                None => p.clone(),
+            }
+        });
+        let now_up = Some((up.as_ref().map(|p| (p.pops.clone(), p.glow, p.steps.clone(), p.bars.clone(), p.alarm, p.accent, p.tone)), style, design));
         if now_up != told_popups {
             told_popups = now_up;
-            let ((pops, glow), ..) = told_popups.clone().expect("just set");
-            // Hidden, the HUD has only what is being tried, in the last look it had.
-            let look = panel.as_ref().or(last_look.as_ref()).map(|p| hud::Panel { pops, glow, ..p.clone() });
-            popups.set(look.map_or_else(Vec::new, |p| draw::motion::tiles(&fonts, &p, window_scale)), style, window_scale);
+            popups.set(up.map_or_else(Vec::new, |p| draw::motion::tiles(&fonts, &p, window_scale)), style, window_scale);
         }
         // Switched on just now: it has seen nothing yet.
         if headset.wanted() != told_vr {
             told_vr = !told_vr;
             (told_panel, told_card) = (None, None);
         }
-        if panel != told_panel {
-            if headset.wanted() {
-                headset.strip(panel.as_ref().map(|p| draw::strip(&fonts, p, vr_scale)), draw::WIDTH * vr_scale);
-            }
-            // The strip by itself: what comes up above it, and its pulse, is not its business.
-            let strip = panel.as_ref().map(|p| hud::Panel { pops: Vec::new(), beat: true, ..p.clone() });
-            if strip != told_strip || told_panel.is_none() {
-                // Another mode fades over; a mark or a count changes at once.
-                let what = |p: &Option<hud::Panel>| p.as_ref().map(|p| (p.badge.clone(), p.held));
-                let new = strip.as_ref().map(|p| draw::on_screen(&fonts, p, window_scale, span)).unwrap_or_default();
-                if let Some(middle) = &new[0] {
-                    overlay::lift(draw::motion::lift(middle, window_scale));
-                }
-                fade = match (&shown[0], &new[0]) {
-                    (Some(_), Some(_)) if what(&strip) != what(&told_strip) => Some((shown.clone(), Instant::now(), Instant::now())),
-                    _ => fade.filter(|_| new[0].is_some()),
-                };
-                shown = new;
-                if fade.is_none() {
-                    windows.iter().zip(&shown).for_each(|(to, picture)| publish(to, picture.clone()));
-                }
-                last_look = strip.clone().or(last_look);
-                told_strip = strip;
-            }
-            told_panel = panel.clone();
+        if hud_set.0 != settings.revision() {
+            hud_set = (settings.revision(), ["hud.part_middle", "hud.part_left", "hud.part_right", "hud.part_more"].map(|n| settings.flag(n)), draw::change::Change::named(&settings.text("hud.change")), draw::change::Finish::named(&settings.text("hud.finish")), settings.number("hud.curve") as f32 / 100.0, Some((settings.number("hud.rest") as f32, settings.number("hud.rest_left") as f32 / 100.0)).filter(|r| r.0 > 0.0), settings.flag("hud.boot"));
         }
-        if let Some((old, since, drawn)) = &mut fade {
-            let k = since.elapsed().as_secs_f32() / 0.22;
-            if k >= 1.0 {
-                windows.iter().zip(&shown).for_each(|(to, picture)| publish(to, picture.clone()));
-                fade = None;
-            } else if drawn.elapsed() >= Duration::from_millis(16) {
-                *drawn = Instant::now();
-                for ((to, old), new) in windows.iter().zip(old).zip(&shown) {
-                    // A side that comes or goes with the design does so at once.
-                    publish(to, match (old, new) {
-                        (Some(old), Some(new)) => Some(draw::between(old, new, k)),
-                        _ => new.clone(),
-                    });
-                }
-            }
+        let (_, parts, change, finish, curve, rest, boot) = hud_set;
+        let how = sc_edge::screen::How {
+            scale: window_scale,
+            span: across,
+            split,
+            parts,
+            change,
+            finish,
+            curve,
+            editing,
+            headset: headset.wanted().then_some(vr_scale),
+            rest,
+            boot,
+        };
+        if told_how.as_ref() != Some(&how) {
+            screen.how(how.clone());
+            told_how = Some(how);
+        }
+        if panel != told_panel {
+            screen.show(panel.clone());
+            last_look = panel.clone().or(last_look);
+            told_panel = panel;
         }
     }
     if let Some(p) = &mut pad {
@@ -1319,10 +1413,10 @@ fn take_up(c: &mut config::Config, s: &Settings) {
     }
 }
 
-fn strengths(c: &config::Config) -> Strengths {
+fn strengths(c: &config::Config, s: &Settings) -> Strengths {
     let percent = |p: u32| p.min(400) as f32 / 100.0;
     let m = percent(c.master);
-    Strengths { triggers: percent(c.triggers) * m, rumble: percent(c.rumble) * m, light: percent(c.light), engine: percent(c.engine_hum), weapons: percent(c.weapons), hits: percent(c.hits), vehicle: percent(c.vehicle), alerts: percent(c.alerts), steps: percent(c.steps) * m, tractor: percent(c.tractor) }
+    Strengths { triggers: percent(c.triggers) * m, rumble: percent(c.rumble) * m, light: percent(c.light), engine: percent(c.engine_hum), weapons: percent(c.weapons), hits: percent(c.hits), vehicle: percent(c.vehicle), alerts: percent(c.alerts), steps: percent(c.steps) * m, tractor: percent(c.tractor), landing: s.number("haptics.landing") as f32 / 100.0, body: s.number("haptics.body") as f32 / 100.0 }
 }
 
 /// The weapons and ships you have had, so that the window can offer each its own profile.
@@ -1518,22 +1612,38 @@ struct Controls {
     aiming: bool,
     pad: sc_edge::win::Virtual,
     keys: sc_edge::win::Keyboard,
-    _hidden: Option<sc_edge::win::Hider>,
+    hidden: Option<Hidden>,
     front: (bool, Instant),
     told: bool,
 }
 
+/// The real pads kept from the game, and the ones known by now.
+#[cfg(windows)]
+struct Hidden {
+    by: sc_edge::win::Hider,
+    pads: Vec<String>,
+    file: PathBuf,
+    looked: Instant,
+}
+
 #[cfg(windows)]
 impl Controls {
-    fn start(c: &config::Config, dir: &std::path::Path, pads: &mut Pads, notes: &Notes) -> Result<Self, String> {
+    fn start(c: &config::Config, dir: &std::path::Path, user: &std::path::Path, notes: &Notes) -> Result<Self, String> {
         let mut hidden = None;
         if c.hide_pad {
             // Before the virtual pad appears, so that the only Sony pad seen is the real one.
-            let instance = pads.0.instance().ok_or("no DualSense found: connect the Edge first, then start the app")?;
-            let h = sc_edge::win::Hider::hide(&instance, &dir.join("hidden-pad.txt")).map_err(|e| format!("the Edge could not be hidden: {e}"))?;
-            check_hidden(dir).map_err(|e| format!("{e} (device: {instance})"))?;
+            let here = sc_edge::pad::real::present();
+            if here.is_empty() {
+                return Err("no DualSense found: connect the Edge first, then start the app".into());
+            }
+            // Those from before too, so that the same Edge is hidden already when it comes back over cable or by air.
+            let file = user.join("known-pads.txt");
+            let pads = sc_edge::pad::known(&format!("{}\n{}", here.join("\n"), std::fs::read_to_string(&file).unwrap_or_default()));
+            let by = sc_edge::win::Hider::hide(&pads, &dir.join("hidden-pad.txt")).map_err(|e| format!("the Edge could not be hidden: {e}"))?;
+            check_hidden(dir).map_err(|e| format!("{e} (devices: {})", here.join(", ")))?;
+            let _ = std::fs::write(&file, pads.join("\n"));
             notes.say("Checked: other programs cannot open the real Edge while this runs.");
-            hidden = Some(h);
+            hidden = Some(Hidden { by, pads, file, looked: Instant::now() });
             let running = running_programs();
             if running.contains("starcitizen.exe") {
                 notes.say("WARNING: Star Citizen was already running, so it may still hold the real Edge. Close the game and start it again.");
@@ -1544,7 +1654,23 @@ impl Controls {
         }
         let pad = sc_edge::win::Virtual::new()?;
         notes.say("Virtual Xbox pad ready. Start the game now if it is not running yet.");
-        Ok(Controls { aiming: false, pad, keys: Default::default(), _hidden: hidden, front: (false, Instant::now() - Duration::from_secs(1)), told: false })
+        Ok(Controls { aiming: false, pad, keys: Default::default(), hidden, front: (false, Instant::now() - Duration::from_secs(1)), told: false })
+    }
+
+    /// Hides a pad that was not there when the app started.
+    fn watch(&mut self, notes: &Notes) {
+        let Some(h) = self.hidden.as_mut().filter(|h| h.looked.elapsed() > Duration::from_secs(1)) else { return };
+        h.looked = Instant::now();
+        let new: Vec<String> = sc_edge::pad::real::present().into_iter().filter(|p| !h.pads.iter().any(|k| k.eq_ignore_ascii_case(p))).collect();
+        if new.is_empty() {
+            return;
+        }
+        match h.by.also(&new) {
+            Ok(()) => notes.say("The Edge came back another way and is hidden there too. Should presses count twice now, restart the game once; from the next start on it is hidden beforehand."),
+            Err(e) => notes.say(&format!("WARNING: the Edge came back another way and could not be hidden there: {e}. Presses may count twice.")),
+        }
+        h.pads.extend(new);
+        let _ = std::fs::write(&h.file, h.pads.join("\n"));
     }
 
     /// Whether another window had the inputs held back.

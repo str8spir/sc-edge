@@ -7,11 +7,12 @@ use crate::gamelog::Held;
 use crate::gun;
 use crate::hum;
 use crate::item::Kind;
+use crate::landing::{Approach, Landing};
 use crate::layer::{self, Layer, Steady};
 use crate::learn::Learn;
 use crate::tune::{self, Rhythm, Tune};
 use crate::ship::{self, Profile};
-use crate::snapshot::{Gear, Mode, Quantum, Ship, Snapshot};
+use crate::snapshot::{Gear, Mode, Place, Quantum, Ship, Snapshot};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Output {
@@ -41,11 +42,15 @@ pub struct Strengths {
     pub steps: f32,
     /// The tractor beam: triggers and hum.
     pub tractor: f32,
+    /// The ticks on the way down to the ground.
+    pub landing: f32,
+    /// Your own heart and breath.
+    pub body: f32,
 }
 
 impl Default for Strengths {
     fn default() -> Self {
-        Strengths { triggers: 1.0, rumble: 1.0, light: 1.0, engine: 1.0, weapons: 1.0, hits: 1.0, vehicle: 1.0, alerts: 1.0, steps: 1.0, tractor: 1.0 }
+        Strengths { triggers: 1.0, rumble: 1.0, light: 1.0, engine: 1.0, weapons: 1.0, hits: 1.0, vehicle: 1.0, alerts: 1.0, steps: 1.0, tractor: 1.0, landing: 1.0, body: 1.0 }
     }
 }
 
@@ -67,6 +72,12 @@ pub struct Engine {
     steady: Steady,
     trigger: Trigger,
     next_heart: f64,
+    /// How far into a breath, 0 to 1, and when that was.
+    breath: (f64, f64),
+    landing: Landing,
+    next_tick: f64,
+    /// Coming down on something, for the HUD.
+    pub approach: Option<Approach>,
     hum: hum::Hum,
     next_warning: f64,
     next_ready: f64,
@@ -152,6 +163,10 @@ impl Default for Engine {
             steady: Steady::default(),
             trigger: Default::default(),
             next_heart: 0.0,
+            breath: (0.0, 0.0),
+            landing: Landing::default(),
+            next_tick: 0.0,
+            approach: None,
             hum: hum::Hum::default(),
             next_warning: 0.0,
             next_near: 0.0,
@@ -881,19 +896,35 @@ impl Engine {
     /// What goes on all the time.
     fn steadily(&mut self, t: f64, s: &Snapshot, ship: Option<&Ship>, layer: Layer) -> [f32; 2] {
         if matches!(layer, Layer::NotInGame | Layer::Menu | Layer::Down) {
-            self.missile_since = None;
+            (self.missile_since, self.approach) = (None, None);
             return [0.0; 2];
         }
         let from = self.pushes.len();
-        if s.health.is_some_and(|h| h < 0.4) && s.heart > 20.0 && t >= self.next_heart {
+        // Your heart as the game has it: all of it when you are hurt, and rising as you run yourself out of breath.
+        // At rest it beats 60 times a minute, after a sprint about 145.
+        let hurt = s.health.is_some_and(|h| h < 0.4);
+        let heart = if hurt { self.strengths.alerts } else { 0.55 * ((s.heart - 105.0) / 40.0).clamp(0.0, 1.0) * self.strengths.body };
+        if heart > 0.05 && s.heart > 20.0 && t >= self.next_heart {
             let beat = 60.0 / f64::from(s.heart.min(200.0));
             self.pushes.push((t, Push { heavy: 0.35, light: 0.0, secs: 0.06 }));
             self.pushes.push((t + beat * 0.3, Push { heavy: 0.2, light: 0.0, secs: 0.05 }));
             self.next_heart = t + beat;
         }
-        self.share(from, self.strengths.alerts);
+        self.share(from, heart);
         let mut m = [0.0f32; 2];
         let mut add = |heavy: f32, light: f32| m = [m[0].max(heavy), m[1].max(light)];
+        // Short of air you hear yourself breathe: heavier and slower the less there is.
+        let short = s.oxygen.filter(|o| *o > 0.0 && s.place != Place::Seat).map_or(0.0, |o| ((0.5 - o) / 0.4).clamp(0.0, 1.0));
+        let since = (t - self.breath.1).clamp(0.0, 0.5);
+        self.breath = if short > 0.0 { ((self.breath.0 + since / (3.0 + 2.2 * f64::from(short))).fract(), t) } else { (0.0, t) };
+        if short > 0.0 {
+            // In over two fifths of it, out over the next two, then a rest.
+            let k = self.breath.0;
+            let swell = |k: f64| (0.5 - 0.5 * (k * std::f64::consts::TAU).cos()) as f32;
+            let (heavy, light) = if k < 0.4 { (0.5, 1.0) } else if k < 0.8 { (1.0, 0.2) } else { (0.0, 0.0) };
+            let force = (0.10 + 0.20 * short) * swell((k % 0.4) / 0.4) * self.strengths.body.min(2.0);
+            add(force * heavy, force * light * 0.8);
+        }
         if layer == Layer::Eva {
             // Thrusters, while the stick or a paddle asks for them.
             // Both paddles together look round and push nothing.
@@ -915,10 +946,18 @@ impl Engine {
             add(0.6 * jump, 0.35 * jump);
         }
         let Some(ship) = ship else {
-            self.missile_since = None;
+            (self.missile_since, self.approach) = (None, None);
             return m;
         };
         let own = profile(ship);
+        // Like a parking sensor: quicker the nearer the ground is.
+        self.approach = self.landing.step(t, Some(ship));
+        let ticks = self.approach.and_then(|a| a.every());
+        if let Some(every) = ticks.filter(|_| t >= self.next_tick) {
+            let near = 1.0 - (every as f32 - 0.1);
+            self.pushes.push((t, push((0.10 + 0.15 * near) * self.strengths.landing, (0.25 + 0.30 * near) * self.strengths.landing, 0.035)));
+            self.next_tick = t + every;
+        }
         let jumping = ship.quantum == Quantum::Traveling as i32;
         let uneven = 1.0 + own.map_or(0.0, |p| p.rattle) * (noise(t) - 0.5) * 1.6;
         // The engines. A ground vehicle has a pedal for that (`step`), and in a jump there is the drive.
@@ -950,7 +989,7 @@ impl Engine {
             self.missile_since = None;
         }
         self.share(from, self.strengths.alerts);
-        if ship.proximity && !ship.landed && t >= self.next_near {
+        if ship.proximity && !ship.landed && ticks.is_none() && t >= self.next_near {
             self.pushes.push((t, push(0.0, 0.30, 0.04)));
             self.next_near = t + 0.6;
         }
@@ -1004,7 +1043,8 @@ fn colour(t: f64, s: &Snapshot, ship: Option<&Ship>, layer: Layer) -> Option<[u8
     }
     if let Some(ship) = ship {
         if ship.missile {
-            return Some(if (t * 8.0) as i64 % 2 == 0 { [255, 0, 0] } else { [0, 0, 0] });
+            // Under three flashes a second, for eyes that cannot take more.
+            return Some(if (t * 5.0) as i64 % 2 == 0 { [255, 0, 0] } else { [0, 0, 0] });
         }
         if ship.quantum_ready() {
             return Some(if (t * 2.0).fract() < 0.5 { [0, 255, 80] } else { [0, 70, 25] });

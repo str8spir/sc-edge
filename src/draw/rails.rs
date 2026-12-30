@@ -3,6 +3,7 @@
 //! soft smoke behind the words, thinning out towards the middle, which stays free but for the mode's line.
 
 use super::compact::{fit, hold_arrow};
+use super::ring::say;
 use super::*;
 use crate::hud::{Mark, Tab};
 
@@ -41,26 +42,26 @@ const FURTHER: [&str; 15] = ["back-left", "back-right", "fn-left", "fn-right", "
 const LEFT_HAND: [&str; 14] = ["l1", "l2", "l3", "create", "up", "down", "left", "right", "fn-left", "back-left", "ls-up", "ls-down", "ls-left", "ls-right"];
 
 /// What one button, or a few together, can do.
-struct Row {
+pub(super) struct Row {
     /// All its buttons, and those still to be pressed.
-    buttons: u32,
-    set: u32,
-    either: bool,
+    pub(super) buttons: u32,
+    pub(super) set: u32,
+    pub(super) either: bool,
     /// It goes with the layer button that is held.
-    lead: bool,
-    parts: Vec<Part>,
+    pub(super) lead: bool,
+    pub(super) parts: Vec<Part>,
     /// Which part is the way into a layer.
-    layer: Option<usize>,
-    mark: Option<Mark>,
+    pub(super) layer: Option<usize>,
+    pub(super) mark: Option<Mark>,
     /// The part being pressed.
-    lit: Option<usize>,
-    call: Option<[u8; 3]>,
+    pub(super) lit: Option<usize>,
+    pub(super) call: Option<[u8; 3]>,
     /// A click on the thing in your hand.
     item: bool,
 }
 
 /// What stands after a sign, outwards from it.
-enum Piece {
+pub(super) enum Piece {
     Arrow([u8; 3]),
     Twice([u8; 3]),
     Word { text: String, size: f32, strong: bool, colour: [u8; 3] },
@@ -69,7 +70,7 @@ enum Piece {
 }
 
 impl Piece {
-    fn wide(&self, fonts: &Fonts) -> f32 {
+    pub(super) fn wide(&self, fonts: &Fonts) -> f32 {
         match self {
             Piece::Arrow(_) => 11.0,
             Piece::Twice(_) => width(&fonts.bold, "2\u{d7}", 11.5),
@@ -79,7 +80,7 @@ impl Piece {
         }
     }
 
-    fn put(&self, cv: &mut Canvas, fonts: &Fonts, x: f32, mid: f32) {
+    pub(super) fn put(&self, cv: &mut Canvas, fonts: &Fonts, x: f32, mid: f32) {
         match self {
             Piece::Arrow(c) => hold_arrow(cv, x + 5.5, mid, *c),
             Piece::Twice(c) => {
@@ -121,7 +122,7 @@ impl Row {
     /// The words while part `lit` is pressed, no wider than `room`: what the button does first, then what
     /// else it does with its words. On either side of the screen each group reads from left to right.
     /// `aside`: it does not belong to the layer that is held.
-    fn groups(&self, fonts: &Fonts, lit: Option<usize>, accent: [u8; 3], room: f32, aside: bool) -> Vec<Vec<Piece>> {
+    pub(super) fn groups(&self, fonts: &Fonts, lit: Option<usize>, accent: [u8; 3], room: f32, aside: bool) -> Vec<Vec<Piece>> {
         if !self.speaks(fonts.detail) && lit.is_none() {
             return Vec::new();
         }
@@ -166,7 +167,7 @@ impl Row {
         } else {
             WHITE
         };
-        let (text, size) = fit(&fonts.bold, &part.label, LABEL, 12.0, room - wide(fonts, &first) - wide(fonts, &after));
+        let (text, size) = say(&fonts.bold, &part.label, LABEL, 12.0, room - wide(fonts, &first) - wide(fonts, &after));
         first.push(Piece::Word { text, size, strong: true, colour });
         first.append(&mut after);
         let mut left = room - wide(fonts, &first);
@@ -177,7 +178,7 @@ impl Row {
             if left < 40.0 {
                 break;
             }
-            let (text, size) = fit(&fonts.text, &q.label.to_lowercase(), SMALL, 11.0, left);
+            let (text, size) = say(&fonts.text, &q.label.to_lowercase(), SMALL, 11.0, left);
             group.push(Piece::Word { text, size, strong: false, colour: ALT });
             left -= wide(fonts, &group[group.len() - 1..]);
             all.push(group);
@@ -194,7 +195,7 @@ impl Row {
 /// Between a sign and its words, and between the groups of words.
 const ASIDE: f32 = 9.0;
 
-fn wide(fonts: &Fonts, pieces: &[Piece]) -> f32 {
+pub(super) fn wide(fonts: &Fonts, pieces: &[Piece]) -> f32 {
     pieces.iter().map(|p| p.wide(fonts)).sum()
 }
 
@@ -209,7 +210,7 @@ fn sign_wide(i: usize) -> f32 {
     }
 }
 
-fn signs_wide(set: u32) -> f32 {
+pub(super) fn signs_wide(set: u32) -> f32 {
     buttons::each(set).map(sign_wide).sum::<f32>() + (set.count_ones().max(1) - 1) as f32 * BETWEEN
 }
 
@@ -295,7 +296,7 @@ fn sign(cv: &mut Canvas, fonts: &Fonts, i: usize, x: f32, mid: f32, hot: bool) {
     }
 }
 
-fn signs(cv: &mut Canvas, fonts: &Fonts, set: u32, either: bool, mut x: f32, mid: f32, hot: u32) {
+pub(super) fn signs(cv: &mut Canvas, fonts: &Fonts, set: u32, either: bool, mut x: f32, mid: f32, hot: u32) {
     for (n, i) in in_order(set).enumerate() {
         if n > 0 {
             let t = if either { "/" } else { "+" };
@@ -418,7 +419,7 @@ fn end(from: Side, y: f32, down: f32, cut: f32, round: f32) -> Vec<(f32, f32)> {
 
 // ---- which row goes where ----
 
-fn rows(p: &Panel) -> Vec<Row> {
+pub(super) fn rows(p: &Panel) -> Vec<Row> {
     let mut all: Vec<Row> = pills(&p.chips)
         .into_iter()
         .map(|one| {
@@ -470,7 +471,7 @@ fn layer(all: &mut Vec<Row>, t: &Tab) {
 }
 
 /// The hand a combination belongs to: the one that presses last, while the other holds the layer.
-fn right_hand(set: u32) -> bool {
+pub(super) fn right_hand(set: u32) -> bool {
     let holds = ["l1", "r1", "create", "options", "mute", "ps"].iter().fold(0, |a, n| a | buttons::bit(n));
     let of = if set & !holds != 0 { set & !holds } else { set };
     !in_order(of).next().is_some_and(|i| LEFT_HAND.contains(&NAMES[i].0))
@@ -528,7 +529,7 @@ fn hills(base: f32, ends: &[f32; LINES], spread: f32, tall: usize, s: f32) -> Ve
 /// An empty picture. Always the same height, whatever is shown: a window that changes size flickers.
 fn empty(wide: f32, scale: f32) -> Canvas {
     let (w, h) = ((wide * scale) as usize, (TALL * scale) as usize);
-    Canvas { pic: Picture { w, h, rgba: vec![0; w * h * 4] }, s: scale }
+    Canvas::new(w, h, scale)
 }
 
 /// The maker's edges and the colour, and the two sides' rows.
@@ -692,19 +693,19 @@ fn middle(cv: &mut Canvas, fonts: &Fonts, p: &Panel, half: f32, look: Maker, acc
 }
 
 /// The mode's line: the held layer's sign or the mode's picture, its name, which flight mode, and a warning.
-struct Mode {
-    held: u32,
-    icon: &'static str,
-    name: String,
-    colour: Option<[u8; 3]>,
+pub(super) struct Mode {
+    pub(super) held: u32,
+    pub(super) icon: &'static str,
+    pub(super) name: String,
+    pub(super) colour: Option<[u8; 3]>,
     /// The two flight modes, when it is one of them: is it NAV?
-    nav: Option<bool>,
-    sub: String,
-    warning: String,
+    pub(super) nav: Option<bool>,
+    pub(super) sub: String,
+    pub(super) warning: String,
 }
 
 impl Mode {
-    fn of(p: &Panel) -> Mode {
+    pub(super) fn of(p: &Panel) -> Mode {
         let item = p.sub == "ITEM";
         let layer = p.legend.iter().find(|t| t.active && t.buttons != 0).filter(|_| p.badge.starts_with("HOLD "));
         let bare = Panel { sub: String::new(), ..p.clone() };
@@ -729,13 +730,12 @@ impl Mode {
         ]
     }
 
-    fn wide(&self, fonts: &Fonts) -> f32 {
+    pub(super) fn wide(&self, fonts: &Fonts) -> f32 {
         self.parts(fonts).iter().sum()
     }
 
-    fn draw(&self, cv: &mut Canvas, fonts: &Fonts, mut x: f32, wide: f32, look: Maker, accent: [u8; 3]) {
+    fn draw(&self, cv: &mut Canvas, fonts: &Fonts, x: f32, wide: f32, look: Maker, accent: [u8; 3]) {
         let mid = TALL - MODE / 2.0 - 2.0;
-        let [first, name, nav, sub, _] = self.parts(fonts);
         // A cradle under it, cut like the rails.
         let (l, r, y, cut) = (x - 16.0, x + wide + 16.0, TALL - 4.0, 9.0);
         if look.round > 8.0 {
@@ -750,6 +750,12 @@ impl Mode {
         }
         stroke(cv, (l + cut, y), (r - cut, y), 1.3, accent, 200);
 
+        self.put(cv, fonts, x, mid, look, accent);
+    }
+
+    /// Its signs and words from `x` on.
+    pub(super) fn put(&self, cv: &mut Canvas, fonts: &Fonts, mut x: f32, mid: f32, look: Maker, accent: [u8; 3]) {
+        let [first, name, nav, sub, _] = self.parts(fonts);
         let colour = self.colour.unwrap_or(accent);
         if self.held != 0 {
             signs(cv, fonts, self.held, false, x, mid, self.held);
@@ -901,7 +907,7 @@ mod tests {
     }
 
     fn chip(set: u32, label: &str) -> Chip {
-        Chip { buttons: set, either: false, how: String::new(), label: label.into(), mark: None }
+        Chip::new(set, "", label)
     }
 
     /// The most that is drawn on a part of the picture.
@@ -936,7 +942,7 @@ mod tests {
         for detail in [Detail::Quiet, Detail::Compact, Detail::Full] {
             let f = fonts(detail);
             for p in &all {
-                let [middle, left, right] = on_screen(&f, p, 1.0, 2560.0).map(Option::unwrap);
+                let [middle, left, right] = parts(&f, p, 1.0, 2560.0);
                 let whole = strip_on(&f, p, 1.0, 2560.0);
                 assert_eq!([(middle.w, middle.h), (left.w, left.h), (right.w, right.h)], [(1200, 193), (680, 193), (680, 193)]);
                 assert_eq!((most(&left, 679..680, 0..193), most(&right, 0..1, 0..193)), (0, 0), "{detail:?} {}: a side is cut off", p.badge);

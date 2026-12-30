@@ -54,6 +54,8 @@ pub struct Mixer {
     playing: Vec<(Sound, f32, usize)>,
     phase: Vec<f32>,
     noise: u32,
+    /// Words being spoken, and how far they are.
+    words: (Vec<i16>, usize),
 }
 
 impl Mixer {
@@ -69,8 +71,13 @@ impl Mixer {
         }
     }
 
+    /// Speaks this, one channel at 48 kHz, in place of what was being said.
+    pub fn speak(&mut self, words: Vec<i16>) {
+        self.words = (words, 0);
+    }
+
     pub fn silent(&self) -> bool {
-        self.playing.is_empty()
+        self.playing.is_empty() && self.words.1 >= self.words.0.len()
     }
 
     fn sample(&mut self) -> f32 {
@@ -86,6 +93,11 @@ impl Mixer {
                 sum += ((*phase * std::f32::consts::TAU).sin() * (1.0 - hiss) + n * hiss) * fade * p.1;
                 p.2 += 1;
             }
+        }
+        if let Some(word) = self.words.0.get(self.words.1) {
+            self.words.1 += 1;
+            // The rest steps back under it.
+            sum = sum * 0.5 + f32::from(*word) / 32_768.0;
         }
         sum.clamp(-1.0, 1.0)
     }
@@ -173,6 +185,11 @@ mod tests {
         for _ in 0..12 {
             m.frame();
         }
+        assert!(m.silent());
+        m.speak(vec![8000; 2000]);
+        let words: Vec<f32> = (0..3).flat_map(|_| m.frame()).collect();
+        assert!(!m.silent() && words.iter().all(|v| (v - 0.244).abs() < 0.01));
+        m.frame();
         assert!(m.silent());
         let mut e = Encoder::new().unwrap();
         let f = e.encode(&pcm);

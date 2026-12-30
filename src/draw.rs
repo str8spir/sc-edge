@@ -4,12 +4,17 @@
 use crate::buttons::{self, NAMES};
 use crate::hud::{Chip, Panel};
 use fontdue::{Font, FontSettings};
+use std::sync::Arc;
 
+pub mod change;
 mod compact;
+mod dials;
+mod line;
 pub mod motion;
 mod rails;
 mod ring;
 pub mod spoken;
+pub mod things;
 
 /// The HUD designs to choose from, by the name in the settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -18,15 +23,49 @@ pub enum Design {
     #[default]
     Strip,
     Compact,
+    /// Two dials with the actions' pictures on them.
     Ring,
+    /// The dials with the buttons themselves, or with round keys.
+    Keys,
+    Orbit,
+    /// Round instruments with every button on an arc about them: one for both hands, or one for each.
+    Core,
+    Cluster,
     Rails,
+    Line,
 }
 
-pub const DESIGNS: [(&str, Design); 4] = [("compact", Design::Compact), ("ring", Design::Ring), ("rails", Design::Rails), ("strip", Design::Strip)];
+/// The only list of them: the settings page, the pad's menu and the tests are held to it.
+pub const DESIGNS: [(&str, Design); 9] = [
+    ("compact", Design::Compact), ("keys", Design::Keys), ("orbit", Design::Orbit), ("core", Design::Core), ("cluster", Design::Cluster),
+    ("ring", Design::Ring), ("line", Design::Line), ("rails", Design::Rails), ("strip", Design::Strip),
+];
+
+/// The parts of a design. In one piece they share the first one's picture.
+pub const PARTS: [&str; 4] = ["middle", "left", "right", "more"];
+pub const MIDDLE: usize = 0;
+pub const LEFT: usize = 1;
+pub const RIGHT: usize = 2;
+pub const MORE: usize = 3;
+pub type Parts = [Option<Picture>; 4];
 
 impl Design {
     pub fn named(name: &str) -> Design {
         DESIGNS.iter().find(|d| d.0 == name).map_or(Design::Compact, |d| d.1)
+    }
+
+    pub fn name(self) -> &'static str {
+        DESIGNS.iter().find(|d| d.1 == self).map_or("compact", |d| d.0)
+    }
+
+    /// Whether its parts can stand by themselves.
+    pub fn splits(self) -> bool {
+        !matches!(self, Design::Core | Design::Strip)
+    }
+
+    /// Whether it has instruments for how you or your ship are.
+    pub fn gauged(self) -> bool {
+        matches!(self, Design::Compact | Design::Core | Design::Cluster)
     }
 }
 
@@ -52,14 +91,15 @@ pub struct Picture {
 /// The picture to show and its number; `None` hides it.
 pub type Shown = std::sync::Arc<std::sync::Mutex<(u64, Option<Picture>)>>;
 
+#[derive(Clone)]
 pub struct Fonts {
     /// Inter: the words on the strip.
-    bold: Font,
-    text: Font,
+    bold: Arc<Font>,
+    text: Arc<Font>,
     /// B612, made for cockpit screens: the buttons and titles.
-    key: Font,
+    key: Arc<Font>,
     /// Bebas Neue: what they do, narrow enough to fit many.
-    word: Font,
+    word: Arc<Font>,
     /// What you changed in the sc-user folder.
     pub look: crate::look::Look,
     /// Which HUD design, how much the compact one says, and the maker of the ship you sit in.
@@ -81,7 +121,7 @@ const SOFT: [u8; 3] = [150, 190, 210];
 
 impl Fonts {
     pub fn load() -> Result<Self, String> {
-        let read = |b: &[u8]| Font::from_bytes(b, FontSettings::default()).map_err(|e| format!("a built-in font: {e}"));
+        let read = |b: &[u8]| Font::from_bytes(b, FontSettings::default()).map(Arc::new).map_err(|e| format!("a built-in font: {e}"));
         Ok(Fonts { key: read(include_bytes!("../fonts/B612-Bold.otf"))?, word: read(include_bytes!("../fonts/BebasNeue-Regular.otf"))?, bold: read(include_bytes!("../fonts/Inter-Bold.otf"))?, text: read(include_bytes!("../fonts/Inter-SemiBold.otf"))?, look: Default::default(), design: Design::Strip, detail: Detail::default(), maker: None })
     }
 }
@@ -94,10 +134,40 @@ struct Canvas {
     pic: Picture,
     /// Pixels to a unit of the design.
     s: f32,
+    /// Where in the whole design this picture starts, in pixels.
+    from: (i32, i32),
+}
+
+/// What a design draws on: one picture for all, or one for each part, which then can stand anywhere.
+struct Sheets {
+    all: Vec<Canvas>,
+    split: bool,
+}
+
+impl Sheets {
+    /// `size` is that of the whole design, `parts` where in it each part is: left, top, width, height.
+    fn new(size: (f32, f32), parts: Option<[[f32; 4]; 4]>, s: f32) -> Sheets {
+        let of = |[x, y, w, h]: [f32; 4]| Canvas { from: ((x * s) as i32, (y * s) as i32), ..Canvas::new((w * s) as usize, (h * s) as usize, s) };
+        Sheets { split: parts.is_some(), all: parts.map_or_else(|| vec![of([0.0, 0.0, size.0, size.1])], |p| p.map(of).into()) }
+    }
+
+    fn on(&mut self, part: usize) -> &mut Canvas {
+        &mut self.all[if self.split { part } else { 0 }]
+    }
+
+    fn done(self) -> Parts {
+        let mut all = self.all.into_iter().map(|c| c.pic);
+        std::array::from_fn(|_| all.next())
+    }
 }
 
 impl Canvas {
+    fn new(w: usize, h: usize, s: f32) -> Canvas {
+        Canvas { pic: Picture { w, h, rgba: vec![0; w * h * 4] }, s, from: (0, 0) }
+    }
+
     fn blend(&mut self, x: i32, y: i32, c: [u8; 3], a: u8) {
+        let (x, y) = (x - self.from.0, y - self.from.1);
         if x < 0 || y < 0 || x as usize >= self.pic.w || y as usize >= self.pic.h || a == 0 {
             return;
         }
@@ -193,27 +263,30 @@ impl Canvas {
 
     /// The four face buttons by their signs, drawn: not every font has them.
     fn sign(&mut self, which: usize, cx: f32, cy: f32, r: f32) {
-        let c = [[124, 178, 232], [255, 105, 110], [232, 140, 200], [80, 220, 170]][which];
+        self.sign_in(which, cx, cy, r, 2.4, [[124, 178, 232], [255, 105, 110], [232, 140, 200], [80, 220, 170]][which]);
+    }
+
+    fn sign_in(&mut self, which: usize, cx: f32, cy: f32, r: f32, thick: f32, c: [u8; 3]) {
         match which {
             0 => {
-                self.line((cx - r * 0.8, cy - r * 0.8), (cx + r * 0.8, cy + r * 0.8), 2.4, c);
-                self.line((cx - r * 0.8, cy + r * 0.8), (cx + r * 0.8, cy - r * 0.8), 2.4, c);
+                self.line((cx - r * 0.8, cy - r * 0.8), (cx + r * 0.8, cy + r * 0.8), thick, c);
+                self.line((cx - r * 0.8, cy + r * 0.8), (cx + r * 0.8, cy - r * 0.8), thick, c);
             }
             1 => {
                 let s = self.s;
                 let (x, y, r) = (cx * s, cy * s, r * s);
-                self.shape(x - r, y - r, x + r, y + r, c, 255, move |px, py| ((px - x).hypot(py - y) - r).abs() - 1.2 * s);
+                self.shape(x - r, y - r, x + r, y + r, c, 255, move |px, py| ((px - x).hypot(py - y) - r).abs() - thick / 2.0 * s);
             }
             2 => {
                 let r = r * 0.82;
                 for (a, b) in [((-r, -r), (r, -r)), ((r, -r), (r, r)), ((r, r), (-r, r)), ((-r, r), (-r, -r))] {
-                    self.line((cx + a.0, cy + a.1), (cx + b.0, cy + b.1), 2.4, c);
+                    self.line((cx + a.0, cy + a.1), (cx + b.0, cy + b.1), thick, c);
                 }
             }
             _ => {
                 let p = [(cx, cy - r - 0.5), (cx + r, cy + r * 0.7), (cx - r, cy + r * 0.7)];
                 for i in 0..3 {
-                    self.line(p[i], p[(i + 1) % 3], 2.4, c);
+                    self.line(p[i], p[(i + 1) % 3], thick, c);
                 }
             }
         }
@@ -268,6 +341,10 @@ pub(crate) const ART: &[&str] = &[
 ];
 
 fn icon_name<'a>(fonts: &'a Fonts, label: &str) -> &'a str {
+    // Words of the game's own, in which a picture's name may stand by chance.
+    if ["contract: ", "ground "].iter().any(|w| label.starts_with(w)) {
+        return "";
+    }
     let own = fonts.look.icons.iter().find(|w| label.contains(w.0.as_str())).map(|w| w.1.as_str());
     own.or_else(|| WORDS.iter().find(|w| label.contains(w.0)).map(|w| w.1)).unwrap_or("")
 }
@@ -318,7 +395,7 @@ fn art(name: &str) -> &'static [Draw] {
 
 /// A built-in picture, white on nothing, for the icons folder.
 pub(crate) fn built_in(name: &str, size: usize) -> Picture {
-    let mut cv = Canvas { pic: Picture { w: size, h: size, rgba: vec![0; size * size * 4] }, s: size as f32 / 32.0 };
+    let mut cv = Canvas::new(size, size, size as f32 / 32.0);
     icon(&mut cv, None, name, 16.0, 16.0, 28.0, [255, 255, 255]);
     cv.pic
 }
@@ -384,7 +461,8 @@ fn mark_width(fonts: &Fonts, i: usize) -> f32 {
 /// A combination reads from the button held first.
 fn in_order(set: u32) -> impl Iterator<Item = usize> {
     let first = ["l1", "create", "options", "mute", "ps"].iter().fold(0, |a, n| a | buttons::bit(n));
-    buttons::each(set & first).chain(buttons::each(set & !first))
+    let then = buttons::bit("r1") & !first;
+    buttons::each(set & first).chain(buttons::each(set & then)).chain(buttons::each(set & !first & !then))
 }
 
 const PLUS: f32 = 18.0;
@@ -709,6 +787,21 @@ fn glow(cv: &mut Canvas, rect: [f32; 4], colour: [u8; 3], bright: bool) {
     cv.round(rect, h / 2.0, h / 2.0, colour, full, Some(3.0));
 }
 
+/// What matters for the moment, in a row of its own in the middle.
+fn alerts(cv: &mut Canvas, fonts: &Fonts, p: &Panel, middle: f32, y: f32, accent: [u8; 3]) {
+    let pops = pills(&p.pops);
+    let widths: Vec<f32> = pops.iter().map(|x| pill_width(fonts, x, 0)).collect();
+    let mut x = middle - (widths.iter().map(|w| w + GAP).sum::<f32>() - GAP) / 2.0;
+    for (one, wide) in pops.iter().zip(&widths) {
+        cv.round([x, y, *wide, HIGH], HIGH / 2.0, HIGH / 2.0, [DEEP[0], DEEP[1], DEEP[2]], DEEP[3], None);
+        pill(cv, fonts, one, 0, x, y, accent, None);
+        if let Some((_, colour)) = p.glow.filter(|g| one.buttons != 0 && g.0 & one.buttons == one.buttons) {
+            glow(cv, [x, y, *wide, HIGH], colour, p.beat);
+        }
+        x += wide + GAP;
+    }
+}
+
 /// From one picture of the strip to the next, `k` 0 to 1: they stand on the same bottom line, and what is
 /// newly there rises into place.
 pub fn between(old: &Picture, new: &Picture, k: f32) -> Picture {
@@ -753,12 +846,30 @@ pub fn strip(fonts: &Fonts, p: &Panel, scale: f32) -> Picture {
     strip_on(fonts, p, scale, WIDTH)
 }
 
-/// The pictures for the screen: the strip or the rails' middle, then the rails' left and right side.
-pub fn on_screen(fonts: &Fonts, p: &Panel, scale: f32, span: f32) -> [Option<Picture>; 3] {
-    if fonts.design == Design::Rails && compact::fits(p) {
-        return rails::parts(fonts, p, scale, span.max(WIDTH * 0.75)).map(Some);
+/// The HUD in its parts, each a picture of its own that can stand anywhere. A design that cannot be taken apart
+/// is all in the first one.
+pub fn apart(fonts: &Fonts, p: &Panel, scale: f32, span: f32) -> Parts {
+    if compact::fits(p) {
+        match fonts.design {
+            Design::Ring | Design::Keys | Design::Orbit | Design::Core | Design::Cluster => return ring::draw(fonts, p, scale, true),
+            Design::Line => return line::draw(fonts, p, scale, true),
+            Design::Compact => return compact::parts(fonts, p, scale, true),
+            Design::Rails => {
+                let [middle, left, right] = rails::parts(fonts, p, scale, span.max(WIDTH * 0.75)).map(Some);
+                return [middle, left, right, None];
+            }
+            Design::Strip => {}
+        }
     }
-    [Some(strip_on(fonts, p, scale, span)), None, None]
+    [Some(strip_on(fonts, p, scale, span)), None, None, None]
+}
+
+/// The pictures for the screen: whole, or in parts. The rails' sides are always apart.
+pub fn on_screen(fonts: &Fonts, p: &Panel, scale: f32, span: f32, split: bool) -> Parts {
+    if split && fonts.design.splits() || fonts.design == Design::Rails {
+        return apart(fonts, p, scale, span);
+    }
+    [Some(strip_on(fonts, p, scale, span)), None, None, None]
 }
 
 /// The same for a screen `span` units wide, which only the rails use.
@@ -766,8 +877,9 @@ pub fn strip_on(fonts: &Fonts, p: &Panel, scale: f32, span: f32) -> Picture {
     // A setup menu is a list: only the strip shows it.
     if compact::fits(p) {
         match fonts.design {
-            Design::Compact => return compact::draw(fonts, p, scale),
-            Design::Ring => return ring::draw(fonts, p, scale),
+            Design::Compact => return compact::parts(fonts, p, scale, false)[0].take().expect("one piece"),
+            Design::Ring | Design::Keys | Design::Orbit | Design::Core | Design::Cluster => return ring::draw(fonts, p, scale, false)[0].take().expect("one piece"),
+            Design::Line => return line::draw(fonts, p, scale, false)[0].take().expect("one piece"),
             Design::Rails => return rails::draw(fonts, p, scale, span.max(WIDTH * 0.75)),
             Design::Strip => {}
         }
@@ -785,7 +897,7 @@ pub fn strip_on(fonts: &Fonts, p: &Panel, scale: f32, span: f32) -> Picture {
     let pills = pills(&p.pops);
     let widths: Vec<f32> = pills.iter().map(|x| pill_width(fonts, x, 0)).collect();
     let (w, extra) = (under.w, (top * scale) as usize);
-    let mut cv = Canvas { pic: Picture { w, h: extra, rgba: vec![0; w * extra * 4] }, s: scale };
+    let mut cv = Canvas::new(w, extra, scale);
     let all = widths.iter().sum::<f32>() + GAP * (widths.len() - 1) as f32;
     let mut x = (WIDTH - all) / 2.0;
     for (one, wide) in pills.iter().zip(&widths) {
@@ -814,7 +926,7 @@ fn body_of(fonts: &Fonts, p: &Panel, scale: f32) -> Picture {
     let body = 46.0 + rows as f32 * (HIGH + GAP);
     let high = body + if p.legend.is_empty() && p.status.is_empty() { 8.0 } else { 40.0 };
     let (w, h) = ((WIDTH * scale) as usize, (high * scale) as usize);
-    let mut cv = Canvas { pic: Picture { w, h, rgba: vec![0; w * h * 4] }, s: scale };
+    let mut cv = Canvas::new(w, h, scale);
     let accent = fonts.look.accent(p.accent);
     cv.round([0.0, 0.0, WIDTH, high], 26.0, 26.0, [DEEP[0], DEEP[1], DEEP[2]], DEEP[3], None);
     cv.round([0.0, 0.0, WIDTH, high], 26.0, 26.0, accent, 90, Some(1.2));
@@ -902,9 +1014,38 @@ pub fn boxed(fonts: &Fonts, line: &str, red: bool, scale: f32) -> Picture {
     const SIZE: f32 = 15.0;
     let (wide, high) = (width(&fonts.word, line, SIZE) + 28.0, 28.0);
     let (w, h) = ((wide * scale) as usize, (high * scale) as usize);
-    let mut cv = Canvas { pic: Picture { w, h, rgba: vec![0; w * h * 4] }, s: scale };
+    let mut cv = Canvas::new(w, h, scale);
     cv.round([0.0, 0.0, wide, high], 14.0, 14.0, [DEEP[0], DEEP[1], DEEP[2]], DEEP[3], None);
     cv.text(&fonts.word, 14.0, 19.0, line, SIZE, if red { RED } else { WHITE });
+    cv.pic
+}
+
+/// A ship's systems as you take its seat, `t` seconds after: line by line, each with how it stands.
+pub fn checks(fonts: &Fonts, lines: &[crate::moments::Check], t: f32, light: [u8; 3], scale: f32) -> Picture {
+    const CELL: f32 = 128.0;
+    const LINE: f32 = 15.0;
+    let (wide, high) = (2.0 * CELL + 16.0, 3.0 * LINE + 6.0);
+    let mut cv = Canvas::new((wide * scale) as usize, (high * scale) as usize, scale);
+    let there = lines.iter().enumerate().map(|(n, l)| (n, l, t - 0.38 - 0.25 * n as f32)).filter(|l| l.2 > 0.0);
+    let grown = ((t - 0.15) / 0.2).clamp(0.0, 1.0);
+    if lines.is_empty() || grown <= 0.0 {
+        return cv.pic;
+    }
+    cv.round([wide / 2.0 * (1.0 - grown), 0.0, wide * grown, high], 8.0, 8.0, PILL, 214, None);
+    for (n, line, since) in there {
+        // Down the left column first.
+        let (x, base) = (12.0 + (CELL - 4.0) * (n / 3) as f32, 15.0 + LINE * (n % 3) as f32);
+        let end = cv.text(&fonts.text, x, base, line.what, 12.5, WHITE);
+        let how = width(&fonts.bold, &line.how, 12.5);
+        let right = x + CELL - 16.0;
+        let room = ((right - how - 5.0 - end) / 5.0).max(0.0);
+        for d in 0..(since * 42.0).min(room) as usize {
+            cv.round([end + 4.0 + d as f32 * 5.0, base - 3.0, 2.0, 2.0], 1.0, 1.0, SOFT, 150, None);
+        }
+        if since > 0.22 {
+            cv.text(&fonts.bold, right - how, base, &line.how, 12.5, match line.good { Some(true) => light, Some(false) => RED, None => AMBER });
+        }
+    }
     cv.pic
 }
 
@@ -921,7 +1062,7 @@ pub fn chat(fonts: &Fonts, said: &[(bool, String)], scale: f32) -> Picture {
     let lines = &lines[lines.len().saturating_sub(MOST)..];
     let high = 38.0 + LINE * lines.len().max(1) as f32;
     let (w, h) = ((W * scale) as usize, (high * scale) as usize);
-    let mut cv = Canvas { pic: Picture { w, h, rgba: vec![0; w * h * 4] }, s: scale };
+    let mut cv = Canvas::new(w, h, scale);
     cv.round([0.0, 0.0, W, high], 18.0, 18.0, [DEEP[0], DEEP[1], DEEP[2]], DEEP[3], None);
     cv.text(&fonts.key, 12.0, 20.0, "CHAT", 14.0, CYAN);
     for (i, (colour, line)) in lines.iter().enumerate() {
@@ -956,7 +1097,7 @@ pub fn keyboard(fonts: &Fonts, marked: (usize, usize), spoken: &Spoken, scale: f
     const TOP: f32 = 40.0;
     let (wide, high) = (CELL * 11.0 + 24.0, TOP + CELL * 4.0 + 46.0);
     let (w, h) = ((wide * scale) as usize, (high * scale) as usize);
-    let mut cv = Canvas { pic: Picture { w, h, rgba: vec![0; w * h * 4] }, s: scale };
+    let mut cv = Canvas::new(w, h, scale);
     cv.round([0.0, 0.0, wide, high], 20.0, 20.0, [DEEP[0], DEEP[1], DEEP[2]], DEEP[3], None);
     let live = spoken.now == Now::Listening;
     cv.round([12.0, 9.0, wide - 24.0, TOP - 8.0], 10.0, 10.0, if live { RED } else { CYAN }, if live { 60 } else { 26 }, None);

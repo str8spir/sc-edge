@@ -262,8 +262,29 @@ mod typing {
         assert_eq!(tidy("seraphin seraphins", &fix, false), "Seraphim seraphins", "whole words only");
         assert_eq!(tidy("\u{201c}It\u{2019}s fine\u{201d} \u{2014} caf\u{e9}\n", &fix, false), "\"It's fine\" - caf");
         assert!(tidy(&"word ".repeat(200), &fix, false).len() <= 250);
+        let (_, odd) = names("word = m\u{e2}ine");
+        assert_eq!(tidy(&"word ".repeat(60), &odd, false).chars().count(), 250);
         // Every name can be typed, or it would come out short.
         assert!(listen.iter().chain(fix.iter().map(|f| &f.1)).all(|n| n.chars().all(|c| sc_edge::osk::code(c).is_some())));
+    }
+
+    #[test]
+    fn files_that_do_not_work_are_told_of_once() {
+        let at = std::env::temp_dir().join(format!("sc-dictation-{}", std::process::id()));
+        let folder = at.join("dictation");
+        std::fs::create_dir_all(&folder).unwrap();
+        let start = || {
+            let (to, said) = std::sync::mpsc::channel();
+            sc_edge::voice::parakeet::Parakeet::start(&at, move |s| to.send(s).unwrap()).map(|p| (p, said))
+        };
+        assert!(start().is_none(), "never fetched");
+        for f in ["libsherpa-onnx-c-api.so", "sherpa-onnx-c-api.dll", "encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt", "bpe.vocab"] {
+            std::fs::write(folder.join(f), "no such thing").unwrap();
+        }
+        let (p, said) = start().unwrap();
+        assert!(said.recv_timeout(std::time::Duration::from_secs(5)).unwrap().contains("off"));
+        assert!(p.broken());
+        std::fs::remove_dir_all(at).unwrap();
     }
 
     /// The real recogniser on spoken lines. Needs SC_VOICE (with its "dictation" folder) and SC_NAMES (*.raw and lines.txt).

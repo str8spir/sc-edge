@@ -7,7 +7,7 @@
 use super::compact::{fit, hold_arrow};
 use super::*;
 use crate::hud::Mark;
-use std::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_4, PI};
+use std::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, PI};
 
 /// A dial: its hub, its segments, and the ticks outside them.
 const HUB: f32 = 35.0;
@@ -28,7 +28,14 @@ const FOOT: f32 = 8.0;
 const LINE: f32 = BAR + 3.0;
 /// The other buttons are drawn a little smaller than on the strip.
 const SMALL: f32 = 0.9;
+/// How far to either side a dial with its labels comes, once it is a picture of its own.
+const REACH: f32 = 292.0;
+/// With the buttons themselves on it, the dial's hub is only this large; round keys stand on a way of their own.
+const CORE: f32 = 19.0;
+const WAY: f32 = 46.0;
 const ART_SIZE: f32 = 21.5;
+/// The room for a picture before a label.
+const ART: f32 = 21.0;
 /// How dark the ground of the dials and labels is: they are read against a bright sky too.
 const GROUND: u8 = 200;
 const GREEN: [u8; 3] = [70, 230, 130];
@@ -37,7 +44,7 @@ const FACE: [&str; 4] = ["triangle", "square", "circle", "cross"];
 const WAYS: [(f32, f32); 4] = [(0.0, -1.0), (-1.0, 0.0), (1.0, 0.0), (0.0, 1.0)];
 
 /// Pictures only this design has, for what a segment says; the word found first wins.
-const MORE: &[(&str, &str)] = &[
+const ICONS: &[(&str, &str)] = &[
     ("medgun", "med"), ("unlock target", "unlock"), ("target", "lock"), ("flashlight", "torch"), ("laser / light", "laser"), ("lights", "lamp"), ("lamp", "lamp"), ("landing", "gear"), ("gear", "gear"),
     ("wing", "wing"), ("decouple", "apart"), ("master mode", "swap"), ("mode: ", "swap"), ("submode", "swap"), ("vtol", "vtol"), ("engines", "engine"), ("shields", "shield"),
     ("gimbal", "gimbal"), ("guns", "guns"), ("ready", "check"), ("power", "power"), ("quantum", "quantum"), ("decoy", "flare"), ("noise", "chaff"), ("door", "door"), ("hangar", "door"),
@@ -79,6 +86,11 @@ fn more(name: &str) -> &'static [Draw] {
         "more" => &[O(14.0, 14.0, 11.0), L(&[(9.0, 14.0), (19.0, 14.0)]), L(&[(14.0, 9.0), (14.0, 19.0)])],
         "less" => &[O(14.0, 14.0, 11.0), L(&[(9.0, 14.0), (19.0, 14.0)])],
         "top" => &[L(&[(5.0, 4.0), (23.0, 4.0)]), L(&[(14.0, 25.0), (14.0, 9.0)]), L(&[(7.0, 16.0), (14.0, 9.0), (21.0, 16.0)])],
+        "drop" => &[L(&[(14.0, 3.0), (21.0, 13.0), (22.0, 18.0), (19.0, 23.5), (14.0, 25.0), (9.0, 23.5), (6.0, 18.0), (7.0, 13.0), (14.0, 3.0)])],
+        "food" => &[L(&[(8.0, 3.0), (8.0, 25.0)]), L(&[(4.0, 3.0), (4.0, 10.0), (12.0, 10.0), (12.0, 3.0)]), L(&[(20.0, 25.0), (20.0, 3.0), (24.0, 8.0), (24.0, 15.0), (20.0, 15.0)])],
+        "air" => &[O(9.0, 14.0, 6.0), O(20.5, 14.0, 5.0)],
+        "hull" => &[L(&[(14.0, 3.0), (20.0, 12.0), (24.0, 24.0), (14.0, 20.0), (4.0, 24.0), (8.0, 12.0), (14.0, 3.0)])],
+        "fuel" => &[L(&[(5.0, 25.0), (5.0, 4.0), (16.0, 4.0), (16.0, 25.0), (5.0, 25.0)]), L(&[(5.0, 11.0), (16.0, 11.0)]), L(&[(16.0, 14.0), (22.0, 14.0), (22.0, 22.0), (25.0, 22.0), (25.0, 9.0), (21.0, 5.0)])],
         "up" => &[L(&[(14.0, 25.0), (14.0, 4.0)]), L(&[(6.0, 12.0), (14.0, 4.0), (22.0, 12.0)])],
         "down" => &[L(&[(14.0, 3.0), (14.0, 24.0)]), L(&[(6.0, 16.0), (14.0, 24.0), (22.0, 16.0)])],
         _ => &[],
@@ -93,7 +105,7 @@ fn picture<'a>(fonts: &'a Fonts, low: &str) -> &'a str {
     match low {
         l if l.ends_with(" +") => "more",
         l if l.ends_with(" -") => "less",
-        l => MORE.iter().find(|w| l.contains(w.0)).map_or_else(|| icon_name(fonts, l), |w| w.1),
+        l => ICONS.iter().find(|w| l.contains(w.0)).map_or_else(|| icon_name(fonts, l), |w| w.1),
     }
 }
 
@@ -108,37 +120,43 @@ fn figure<'a>(fonts: &Fonts, cv: &mut Canvas, label: &'a str, at: (f32, f32), c:
         cv.text(&fonts.bold, at.0 - width(&fonts.bold, last, size) / 2.0, at.1 + size * 0.365, last, size, c);
         return count.unwrap_or(label);
     }
-    let name = picture(fonts, &label.to_lowercase());
+    picture_at(fonts, cv, &label.to_lowercase(), at, ART_SIZE, c);
+    label
+}
+
+/// The picture for a label, or a dot if there is none.
+pub(super) fn picture_at(fonts: &Fonts, cv: &mut Canvas, low: &str, at: (f32, f32), size: f32, c: [u8; 3]) {
+    let name = if more(low).is_empty() && !has_art(fonts, low) { picture(fonts, low) } else { low };
     let own = more(name);
     if own.is_empty() || fonts.look.pictures.contains_key(name) {
         if has_art(fonts, name) {
-            icon(cv, Some(fonts), name, at.0, at.1, ART_SIZE, c);
+            icon(cv, Some(fonts), name, at.0, at.1, size, c);
         } else {
             cv.round([at.0 - 3.0, at.1 - 3.0, 6.0, 6.0], 3.0, 3.0, c, 255, None);
         }
-        return label;
+        return;
     }
-    let k = ART_SIZE / 28.0;
+    let k = size / 28.0;
+    let thick = (2.0 * size / ART_SIZE).max(1.3);
     let p = |x: f32, y: f32| (at.0 + (x - 14.0) * k, at.1 + (y - 14.0) * k);
     for d in own {
         match d {
-            Draw::L(points) => points.windows(2).for_each(|w| cv.line(p(w[0].0, w[0].1), p(w[1].0, w[1].1), 2.0, c)),
+            Draw::L(points) => points.windows(2).for_each(|w| cv.line(p(w[0].0, w[0].1), p(w[1].0, w[1].1), thick, c)),
             Draw::O(x, y, r) | Draw::D(x, y, r) => {
                 let ((x, y), r) = (p(*x, *y), r * k);
-                cv.round([x - r, y - r, r * 2.0, r * 2.0], r, r, c, 255, matches!(d, Draw::O(..)).then_some(2.0));
+                cv.round([x - r, y - r, r * 2.0, r * 2.0], r, r, c, 255, matches!(d, Draw::O(..)).then_some(thick));
             }
         }
     }
-    label
 }
 
 /// Part of a ring: from the middle at `at`, towards `to`, `half` an angle to each side.
 #[derive(Clone, Copy)]
-struct Arc {
-    at: (f32, f32),
-    to: f32,
-    half: f32,
-    r: (f32, f32),
+pub(super) struct Arc {
+    pub(super) at: (f32, f32),
+    pub(super) to: f32,
+    pub(super) half: f32,
+    pub(super) r: (f32, f32),
 }
 
 impl Arc {
@@ -182,8 +200,13 @@ impl Canvas {
         });
     }
 
+    /// A thin arc of one colour.
+    pub(super) fn arc(&mut self, a: Arc, c: [u8; 3], alpha: u8) {
+        self.segment(a, 0.0, Maker { colour: c, cut: (0.0, 0.0), round: 0.0 }, c, alpha, None);
+    }
+
     /// An arc made of ticks; the first `lit` of its length in one colour, the rest in another.
-    fn ticks(&mut self, a: Arc, step: f32, lit: f32, on: ([u8; 3], u8), off: ([u8; 3], u8)) {
+    pub(super) fn ticks(&mut self, a: Arc, step: f32, lit: f32, on: ([u8; 3], u8), off: ([u8; 3], u8)) {
         let s = self.s;
         let b = a.around().map(|v| v * s);
         let (cx, cy, r0, r1) = (a.at.0 * s, a.at.1 * s, a.r.0 * s, a.r.1 * s);
@@ -209,7 +232,7 @@ impl Canvas {
     }
 
     /// A box with the maker's corners, with circles bitten out of it: middle and radius.
-    fn bitten(&mut self, r: [f32; 4], m: Maker, c: [u8; 3], a: u8, outline: Option<f32>, bites: &[(f32, f32, f32)]) {
+    pub(super) fn bitten(&mut self, r: [f32; 4], m: Maker, c: [u8; 3], a: u8, outline: Option<f32>, bites: &[(f32, f32, f32)]) {
         let s = self.s;
         let [x, y, w, h] = r.map(|v| v * s);
         let most = w.min(h) / 2.0;
@@ -267,7 +290,7 @@ fn wheel(fonts: &Fonts, low: &str) -> Option<[u8; 3]> {
 }
 
 /// A label made to fit: what stands in brackets goes first, then the lesser half, before anything is cut short.
-fn say(f: &Font, text: &str, size: f32, least: f32, room: f32) -> (String, f32) {
+pub(super) fn say(f: &Font, text: &str, size: f32, least: f32, room: f32) -> (String, f32) {
     let bare = text.split(" (").next().unwrap_or(text);
     let bare = [" on / off", " open / shut"].iter().find_map(|end| bare.strip_suffix(end)).unwrap_or(bare);
     let first = bare.split(" / ").next().unwrap_or(bare);
@@ -310,6 +333,8 @@ struct Side {
     c: (f32, f32),
     /// -1 for the left dial, 1 for the right one.
     out: f32,
+    /// Round keys on a way of their own instead of segments: the labels stand right beside them.
+    keys: bool,
 }
 
 impl Side {
@@ -319,11 +344,17 @@ impl Side {
 
     /// How far below the dial's middle a label stands; with two lines a little nearer.
     fn row(&self, i: usize, two: bool) -> f32 {
+        if self.keys {
+            return WAYS[i].1 * WAY;
+        }
         WAYS[i].1 * (ROW - if two { 3.0 } else { 0.0 }) + if two && WAYS[i].1 == 0.0 { 1.5 } else { 0.0 }
     }
 
     /// How far from the dial's middle a label starts: clear of the edge, also on the line nearest the middle.
     fn start(&self, i: usize, two: bool) -> f32 {
+        if self.keys {
+            return WAYS[i].0.abs() * WAY + 34.0;
+        }
         let y = self.row(i, two).abs() - if WAYS[i].1 == 0.0 { 1.5 } else if two { 11.0 } else { 3.0 };
         (CLEAR * CLEAR - y * y).max(0.0).sqrt() + 6.0
     }
@@ -341,7 +372,7 @@ struct Look {
 fn wanted(fonts: &Fonts, one: &Pill, n: &Now) -> f32 {
     let part = &one.parts[n.at];
     let lamp = n.mark.filter(|_| n.at == 0).map_or(0.0, |m| if m.assumed { 23.0 } else { 14.0 });
-    let first = lead(fonts, part.how, None) + width(&fonts.bold, &part.label, 14.5) + lamp;
+    let first = if fonts.design == Design::Ring { 0.0 } else { ART } + lead(fonts, part.how, None) + width(&fonts.bold, &part.label, 14.5) + lamp;
     if fonts.detail == Detail::Full && one.parts.len() > 1 {
         first.max(second(fonts, &others(one, n), 1000.0, None))
     } else {
@@ -371,26 +402,48 @@ fn button(cv: &mut Canvas, fonts: &Fonts, p: &Panel, look: &Look, side: &Side, i
     let low = part.label.to_lowercase();
     let own = wheel(fonts, &low);
 
-    // The segment: dark, filled when on, white while pressed.
+    // Dark, filled when on, white while pressed.
     let (fill, alpha) = if n.pressed { (WHITE, 255) } else if on { (look.on, if n.mark.is_some_and(|m| m.assumed) { 185 } else { 255 }) } else { (CAP, 215) };
-    cv.segment(arc, 3.0, look.maker, fill, alpha, None);
-    if let Some(c) = n.calling.filter(|_| !n.pressed) {
-        cv.segment(arc, 3.0, look.maker, c, if p.beat { 235 } else { 70 }, None);
-    }
     let edge = n.calling.unwrap_or(if on { look.on } else { look.accent });
-    cv.segment(arc, 3.0, look.maker, edge, if n.pressed || on || n.calling.is_some() { 255 } else { 120 }, Some(if n.pressed { 2.2 } else { 1.3 }));
-    let ink = if n.pressed || on || n.calling.is_some() && p.beat { INK } else { own.unwrap_or(look.accent) };
-    let r = (HUB + RIM) / 2.0 + 0.5;
-    let label = figure(fonts, cv, &part.label, (cx + way.0 * r, cy + way.1 * r), ink);
-
-    // Ticks outside it: there is a hold, and it is reached.
-    if one.parts.iter().any(|q| q.how == "hold") {
-        let dim = if n.pressed { (WHITE, 120) } else { (look.accent, 110) };
-        cv.ticks(Arc { r: TICKS, half: 0.6, ..arc }, 5.5, if n.long { 1.0 } else { 0.0 }, (WHITE, 255), dim);
-    }
+    let ink = if n.pressed || on || n.calling.is_some() && p.beat { Some(INK) } else { None };
+    let holds = one.parts.iter().any(|q| q.how == "hold");
+    let dim = if n.pressed { (WHITE, 120) } else { (look.accent, 110) };
+    // How far a hold is, while it is being held.
+    let far = if n.long { 1.0 } else if n.pressed { f32::from(p.wait) / 8.0 } else { 0.0 };
+    let label = match fonts.design {
+        Design::Orbit => {
+            let r = if n.pressed { 20.5 } else { 18.0 };
+            let c = (cx + way.0 * WAY, cy + way.1 * WAY);
+            if holds {
+                cv.ticks(Arc { at: c, to: FRAC_PI_2, half: PI - 0.001, r: (r + 2.0, r + 5.0) }, 4.6, far, (WHITE, 255), dim);
+            }
+            let (fill, alpha) = n.calling.filter(|_| !n.pressed && p.beat).map_or((fill, 255), |c| (c, 255));
+            key(cv, side, i, r, (fill, alpha), Some((edge, ink)));
+            part.label.as_str()
+        }
+        _ => {
+            let arc = if fonts.design == Design::Keys { Arc { r: (CORE, arc.r.1), ..arc } } else { arc };
+            cv.segment(arc, 3.0, look.maker, fill, alpha, None);
+            if let Some(c) = n.calling.filter(|_| !n.pressed) {
+                cv.segment(arc, 3.0, look.maker, c, if p.beat { 235 } else { 70 }, None);
+            }
+            cv.segment(arc, 3.0, look.maker, edge, if n.pressed || on || n.calling.is_some() { 255 } else { 120 }, Some(if n.pressed { 2.2 } else { 1.3 }));
+            // Ticks outside it: there is a hold, and how far it is.
+            if holds {
+                cv.ticks(Arc { r: TICKS, half: 0.6, ..arc }, 5.5, far, (WHITE, 255), dim);
+            }
+            if fonts.design == Design::Keys {
+                glyph(cv, side, i, (cx + way.0 * 41.0, cy + way.1 * 41.0), 11.5, ink);
+                part.label.as_str()
+            } else {
+                let r = (HUB + RIM) / 2.0 + 0.5;
+                figure(fonts, cv, &part.label, (cx + way.0 * r, cy + way.1 * r), ink.unwrap_or(own.unwrap_or(look.accent)))
+            }
+        }
+    };
 
     // Quiet leaves the label out, unless there is news: a count is some too.
-    let counted = label.len() != part.label.len();
+    let counted = label.len() != part.label.len() || part.label.contains(':');
     if fonts.detail == Detail::Quiet && !n.pressed && !on && n.calling.is_none() && !counted {
         return;
     }
@@ -398,7 +451,9 @@ fn button(cv: &mut Canvas, fonts: &Fonts, p: &Panel, look: &Look, side: &Side, i
     let full = fonts.detail == Detail::Full;
     let others = others(one, &n);
     let two = full && !others.is_empty();
-    let first = lead(fonts, part.how, None);
+    let art = if fonts.design == Design::Ring { 0.0 } else { ART };
+    let how = lead(fonts, part.how, None);
+    let first = art + how;
     // The state is that of the first thing the button does.
     let state = n.mark.filter(|_| n.at == 0);
     let lamp = state.map_or(0.0, |m| if m.assumed { 23.0 } else { 14.0 });
@@ -415,21 +470,26 @@ fn button(cv: &mut Canvas, fonts: &Fonts, p: &Panel, look: &Look, side: &Side, i
     let to = if side.inner(i) { -side.out } else { side.out };
     let start = side.start(i, two);
     let x = if to > 0.0 { cx + start } else { cx - start - wide };
-    let r = if to > 0.0 { [cx + start - 40.0, mid - high / 2.0, wide + 49.0, high] } else { [x - 9.0, mid - high / 2.0, wide + 49.0, high] };
-    let bites = [(cx, cy, CLEAR)];
-    cv.bitten(r, look.maker, look.ground, GROUND, None, &bites);
+    // Under the edge of the dial, which bites its end off; beside a round key it has an end of its own.
+    let hid = if side.keys { 8.0 } else { 40.0 };
+    let r = [if to > 0.0 { cx + start - hid } else { x - 9.0 }, mid - high / 2.0, wide + hid + 9.0, high];
+    let bites: &[(f32, f32, f32)] = if side.keys { &[] } else { &[(cx, cy, CLEAR)] };
+    cv.bitten(r, look.maker, look.ground, GROUND, None, bites);
     if n.pressed || on {
-        cv.bitten(r, look.maker, if n.pressed { WHITE } else { look.on }, if n.pressed { 60 } else { 70 }, None, &bites);
+        cv.bitten(r, look.maker, if n.pressed { WHITE } else { look.on }, if n.pressed { 60 } else { 70 }, None, bites);
     }
     if let Some(c) = n.calling {
-        cv.bitten(r, look.maker, c, if p.beat { 255 } else { 90 }, Some(2.0), &bites);
+        cv.bitten(r, look.maker, c, if p.beat { 255 } else { 90 }, Some(2.0), bites);
     } else if n.pressed || on {
-        cv.bitten(r, look.maker, if n.pressed { WHITE } else { look.on }, 255, Some(1.4), &bites);
+        cv.bitten(r, look.maker, if n.pressed { WHITE } else { look.on }, 255, Some(1.4), bites);
     } else {
-        cv.bitten(r, look.maker, look.accent, 70, Some(1.0), &bites);
+        cv.bitten(r, look.maker, look.accent, 70, Some(1.0), bites);
     }
     let base = if two { mid - 5.5 } else { mid };
-    lead(fonts, part.how, Some((cv, x, base, if n.pressed { WHITE } else { SOFT })));
+    if art > 0.0 {
+        picture_at(fonts, cv, &low, (x + 8.0, base), 16.0, own.unwrap_or(if n.pressed || on { WHITE } else { look.accent }));
+    }
+    lead(fonts, part.how, Some((cv, x + art, base, if n.pressed { WHITE } else { SOFT })));
     let mut at = cv.text(&fonts.bold, x + first, base + 5.2, &text, size, own.unwrap_or(WHITE));
     if after > 0.0 {
         ways(fonts, &one.parts, Some((cv, at, base)));
@@ -477,6 +537,46 @@ fn second(fonts: &Fonts, others: &[(&'static str, &str)], room: f32, draw: Optio
         }
     }
     total(size)
+}
+
+/// The button itself: an arrow of the D-pad, or the sign on a face button.
+fn glyph(cv: &mut Canvas, side: &Side, i: usize, (x, y): (f32, f32), r: f32, ink: Option<[u8; 3]>) {
+    if side.out > 0.0 {
+        let which = NAMES.iter().position(|n| n.0 == FACE[i]).expect("a button");
+        let own = [[124, 178, 232], [255, 105, 110], [232, 140, 200], [80, 220, 170]][which];
+        return cv.sign_in(which, x, y, r * 0.86, r * 0.27, ink.unwrap_or(own));
+    }
+    let (dx, dy) = WAYS[i];
+    let c = ink.unwrap_or(WHITE);
+    let s = cv.s;
+    // An arrowhead with a point outwards and a flat back.
+    let (px, py, r) = (x * s, y * s, r * s);
+    cv.shape(px - r * 1.2, py - r * 1.2, px + r * 1.2, py + r * 1.2, c, 255, move |qx, qy| {
+        let (along, over) = ((qx - px) * dx + (qy - py) * dy, ((qy - py) * dx - (qx - px) * dy).abs());
+        ((along + over) * FRAC_1_SQRT_2 - r * 0.58).max(-along - r * 0.42)
+    });
+}
+
+/// A round key on the way about a dial's middle: how large, its colour, and its edge and sign if it does something.
+fn key(cv: &mut Canvas, side: &Side, i: usize, r: f32, (fill, alpha): ([u8; 3], u8), live: Option<([u8; 3], Option<[u8; 3]>)>) {
+    let c = (side.c.0 + WAYS[i].0 * WAY, side.c.1 + WAYS[i].1 * WAY);
+    let b = [c.0 - r, c.1 - r, 2.0 * r, 2.0 * r];
+    let Some((edge, ink)) = live else { return cv.round(b, r, r, fill, alpha, None) };
+    cv.round([b[0] - 2.0, b[1] - 2.0, b[2] + 4.0, b[3] + 4.0], r + 2.0, r + 2.0, PILL, 220, None);
+    cv.round(b, r, r, fill, alpha, None);
+    cv.round(b, r, r, edge, 255, Some(1.5));
+    glyph(cv, side, i, c, r * 0.5, ink);
+}
+
+/// In the middle of a dial whose buttons show themselves: how far the hold of the pressed one is, or a point.
+fn held(cv: &mut Canvas, p: &Panel, look: &Look, side: &Side, slots: [Option<&Pill>; 4]) {
+    let down = slots.iter().flatten().find(|one| one.buttons != 0 && p.down & one.buttons == one.buttons);
+    let (x, y) = side.c;
+    match down {
+        Some(one) if one.parts.iter().any(|q| q.how == "hold") => hold_arrow(cv, x, y, if p.long & one.buttons == one.buttons { WHITE } else { SOFT }),
+        Some(_) => cv.round([x - 4.0, y - 4.0, 8.0, 8.0], 4.0, 4.0, WHITE, 255, None),
+        None => cv.round([x - 2.5, y - 2.5, 5.0, 5.0], 2.5, 2.5, look.accent, 150, None),
+    }
 }
 
 /// The signs in a dial's hub: the four buttons as they lie on the pad, those with nothing to do faint.
@@ -604,7 +704,10 @@ fn wrap(widths: &[f32]) -> Vec<(usize, usize, f32)> {
     lines(tight)
 }
 
-pub fn draw(fonts: &Fonts, p: &Panel, scale: f32) -> Picture {
+pub fn draw(fonts: &Fonts, p: &Panel, scale: f32, split: bool) -> Parts {
+    if matches!(fonts.design, Design::Core | Design::Cluster) {
+        return dials::draw(fonts, p, scale, split);
+    }
     let chips = pills(&p.chips);
     let mut slots: [[Option<&Pill>; 4]; 2] = [[None; 4]; 2];
     let mut triggers: [Option<&Pill>; 2] = [None; 2];
@@ -617,7 +720,8 @@ pub fn draw(fonts: &Fonts, p: &Panel, scale: f32) -> Picture {
     };
     for one in &chips {
         if p.held != 0 && one.buttons == p.held && !one.either && open.is_none() {
-            open = Some(one.parts[0].label.clone());
+            // Not what a double press of it does, though: that goes with the layer's own name.
+            open = one.parts.iter().find(|q| q.how != "2x").map(|q| q.label.clone());
             continue;
         }
         let (set, lead) = shown(one, p.held);
@@ -665,38 +769,52 @@ pub fn draw(fonts: &Fonts, p: &Panel, scale: f32) -> Picture {
     // lines and the alerts is always there: a window that changes size flickers.
     let above = HIGH + 18.0;
     let high = above + lines.len().max(2) as f32 * LINE + 4.0 + 2.0 * OUT + FOOT;
-    let (w, h) = ((WIDTH * scale) as usize, (high * scale) as usize);
-    let mut cv = Canvas { pic: Picture { w, h, rgba: vec![0; w * h * 4] }, s: scale };
     let cy = high - FOOT - OUT;
-    let apart = if fonts.detail == Detail::Quiet { 372.0 } else { 416.0 };
+    let apart = if split { WIDTH - 2.0 * REACH } else if fonts.detail == Detail::Quiet { 372.0 } else { 416.0 };
     let middle = WIDTH / 2.0;
-    let sides = [Side { c: (middle - apart / 2.0, cy), out: -1.0 }, Side { c: (middle + apart / 2.0, cy), out: 1.0 }];
+    let dial = |x: f32| [x - REACH, high - 2.0 * OUT - FOOT - 4.0, 2.0 * REACH, 2.0 * OUT + FOOT + 4.0];
+    let bars = high - 2.0 * OUT - FOOT - 4.0;
+    let regions = [[middle - 380.0, bars, 760.0, 60.0], dial(middle - apart / 2.0), dial(middle + apart / 2.0), [60.0, 0.0, WIDTH - 120.0, bars]];
+    let mut cv = Sheets::new((WIDTH, high), split.then_some(regions), scale);
+    let keys = fonts.design == Design::Orbit;
+    let sides = [Side { c: (middle - apart / 2.0, cy), out: -1.0, keys }, Side { c: (middle + apart / 2.0, cy), out: 1.0, keys }];
 
     centre(&mut cv, fonts, p, &look, [sides[0].c, sides[1].c], open.as_deref(), &triggers);
+    let bitten = if split { REACH - CLEAR - 12.0 } else { 170.0 };
     // The two labels between the dials share the room there as they need it.
     let wants = [slots[0][2], slots[1][1]].map(|o| o.map_or(0.0, |one| wanted(fonts, one, &now(p, one)) + 16.0));
-    let inner = share(wants, apart - 2.0 * CLEAR - 8.0).map(|r| (r - 16.0).min(170.0));
+    let inner = share(wants, apart - 2.0 * CLEAR - 8.0).map(|r| (r - 16.0).min(bitten));
     for (s, side) in sides.iter().enumerate() {
+        let cv = cv.on(LEFT + s);
         let has = slots[s].map(|o| o.is_some());
         let (cx, cy) = side.c;
-        if has.contains(&true) {
+        if fonts.design == Design::Orbit {
+            // Only the way the keys go round.
+            cv.round([cx - WAY, cy - WAY, 2.0 * WAY, 2.0 * WAY], WAY, WAY, look.ground, 70, Some(5.0));
+            cv.round([cx - WAY, cy - WAY, 2.0 * WAY, 2.0 * WAY], WAY, WAY, accent, 130, Some(1.4));
+        } else if has.contains(&true) {
             cv.round([cx - OUT, cy - OUT, 2.0 * OUT, 2.0 * OUT], OUT, OUT, look.ground, GROUND, None);
         }
         for (i, one) in slots[s].iter().enumerate() {
             // The labels outside end within 900 units; one line says it shorter before that.
             let two = fonts.detail == Detail::Full && one.is_some_and(|o| o.parts.len() > 1);
-            let room = if side.inner(i) { inner[s] } else { (440.0 - apart / 2.0 - side.start(i, two)).min(if two { 200.0 } else { 142.0 }) };
+            let room = if side.inner(i) { inner[s] } else { (if split { REACH - 14.0 } else { 440.0 - apart / 2.0 } - side.start(i, two)).min(if two { 200.0 } else { 142.0 }) };
             match one {
-                Some(one) => button(&mut cv, fonts, p, &look, side, i, one, room),
-                None => cv.segment(Arc { at: side.c, to: WAYS[i].1.atan2(WAYS[i].0), half: FRAC_PI_4, r: (HUB, RIM) }, 3.0, look.maker, accent, 45, Some(1.0)),
+                Some(one) => button(cv, fonts, p, &look, side, i, one, room),
+                None if fonts.design == Design::Orbit => key(cv, side, i, 13.0, (CAP, 60), None),
+                None => cv.segment(Arc { at: side.c, to: WAYS[i].1.atan2(WAYS[i].0), half: FRAC_PI_4, r: (if fonts.design == Design::Keys { CORE } else { HUB }, RIM) }, 3.0, look.maker, accent, 45, Some(1.0)),
             }
         }
-        hub(&mut cv, side, has);
+        match fonts.design {
+            Design::Ring => hub(cv, side, has),
+            _ => held(cv, p, &look, side, slots[s]),
+        }
     }
 
     let top = cy - OUT - 4.0 - lines.len() as f32 * LINE;
     for (n, (from, to, wide)) in lines.iter().enumerate() {
         let (mut x, y) = (middle - wide / 2.0, top + n as f32 * LINE);
+        let cv = cv.on(MORE);
         cv.bitten([x, y, *wide, BAR], look.maker, look.ground, GROUND, None, &[]);
         cv.bitten([x, y, *wide, BAR], look.maker, accent, 70, Some(1.0), &[]);
         for i in *from..*to {
@@ -704,25 +822,12 @@ pub fn draw(fonts: &Fonts, p: &Panel, scale: f32) -> Picture {
             if i > *from && quiet(&rest[i]) && quiet(&rest[i - 1]) {
                 cv.round([x - 0.5, y + 6.0, 1.0, BAR - 12.0], 0.0, 0.0, accent, 110, None);
             }
-            x += other(fonts, &look, p, &rest[i], Some((&mut cv, x, y)));
+            x += other(fonts, &look, p, &rest[i], Some((cv, x, y)));
         }
     }
 
-    let pops = pills(&p.pops);
-    if !pops.is_empty() {
-        let widths: Vec<f32> = pops.iter().map(|x| pill_width(fonts, x, 0)).collect();
-        let mut x = middle - (widths.iter().sum::<f32>() + GAP * (widths.len() - 1) as f32) / 2.0;
-        let y = top - HIGH - 8.0;
-        for (one, wide) in pops.iter().zip(&widths) {
-            cv.round([x, y, *wide, HIGH], HIGH / 2.0, HIGH / 2.0, [DEEP[0], DEEP[1], DEEP[2]], DEEP[3], None);
-            pill(&mut cv, fonts, one, 0, x, y, accent, None);
-            if let Some((_, colour)) = p.glow.filter(|g| one.buttons != 0 && g.0 & one.buttons == one.buttons) {
-                glow(&mut cv, [x, y, *wide, HIGH], colour, p.beat);
-            }
-            x += wide + GAP;
-        }
-    }
-    cv.pic
+    alerts(cv.on(MORE), fonts, p, middle, top - HIGH - 8.0, accent);
+    cv.done()
 }
 
 fn title(badge: &str) -> String {
@@ -734,8 +839,9 @@ fn title(badge: &str) -> String {
 }
 
 /// Between the dials: the mode above, and what the triggers do below, a gauge beside each.
-fn centre(cv: &mut Canvas, fonts: &Fonts, p: &Panel, look: &Look, dials: [(f32, f32); 2], open: Option<&str>, triggers: &[Option<&Pill>; 2]) {
+fn centre(all: &mut Sheets, fonts: &Fonts, p: &Panel, look: &Look, dials: [(f32, f32); 2], open: Option<&str>, triggers: &[Option<&Pill>; 2]) {
     let (cy, middle) = (dials[0].1, (dials[0].0 + dials[1].0) / 2.0);
+    let cv = all.on(MIDDLE);
     // The mode; with a layer held, that button before the layer's name.
     let item = p.sub == "ITEM";
     let layer = p.legend.iter().find(|t| t.active && t.buttons != 0 && t.buttons & p.held != 0);
@@ -813,7 +919,7 @@ fn centre(cv: &mut Canvas, fonts: &Fonts, p: &Panel, look: &Look, dials: [(f32, 
     let start = (PAST * PAST - ROW * ROW).sqrt();
     let rooms = share(wants, dials[1].0 - dials[0].0 - 2.0 * start - 6.0);
     for (i, dial) in dials.iter().enumerate() {
-        trigger(cv, fonts, p, look, *dial, i, triggers[i], item, rooms[i] - sign(i) - 14.0);
+        trigger(all.on(LEFT + i), fonts, p, look, *dial, i, triggers[i], item, (rooms[i] - sign(i) - 14.0).min(REACH - start - 80.0));
     }
 }
 
@@ -891,8 +997,12 @@ mod tests {
     use super::*;
     use crate::hud::{Tab, Tone};
 
+    fn whole(f: &Fonts, p: &Panel, scale: f32) -> Picture {
+        draw(f, p, scale, false)[0].take().unwrap()
+    }
+
     fn chip(on: &[&str], label: &str) -> Chip {
-        Chip { buttons: on.iter().fold(0, |a, n| a | buttons::bit(n)), either: false, how: String::new(), label: label.to_owned(), mark: None }
+        Chip::new(on.iter().fold(0, |a, n| a | buttons::bit(n)), "", label)
     }
 
     fn ship() -> Panel {
@@ -903,18 +1013,9 @@ mod tests {
             tone: Tone::Normal,
             chips: vec![chip(&["up"], "lock target / hold: unlock target"), chip(&["left"], "lights"), chip(&["right"], "wing config"), chip(&["down"], "gear / 2x: all doors / hold: request hangar"), chip(&["square"], "decoy: 24 / hold: noise: 4"), chip(&["circle"], "decouple"), chip(&["l2"], "aim"), chip(&["r2"], "fire"), chip(&["l3"], "boost")],
             legend: vec![tab("l1", "EXTRAS"), tab("mute", "COMMS")],
-            hint: None,
             status: "EDGE OK".into(),
             accent: CYAN,
-            icon: "",
-            held: 0,
-            split: 0,
-            pops: Vec::new(),
-            glow: None,
-            gauges: vec![],
-            beat: false,
-            down: 0,
-            long: 0,
+            ..Panel::default()
         }
     }
 
@@ -935,16 +1036,16 @@ mod tests {
     fn the_height_stays_and_the_dials_do_not_move() {
         for detail in [Detail::Quiet, Detail::Compact, Detail::Full] {
             let f = fonts(detail);
-            let bare = draw(&f, &Panel { chips: Vec::new(), legend: Vec::new(), ..ship() }, 1.0);
+            let bare = whole(&f, &Panel { chips: Vec::new(), legend: Vec::new(), ..ship() }, 1.0);
             let mut full = ship();
             full.pops = vec![chip(&["square"], "decoy: 24")];
             full.chips.extend([("r3", "mining / salvage mode"), ("options", "clear saved views"), ("touchpad", "touchpad aim on / off"), ("fn-left", "handbrake"), ("fn-right", "advanced camera"), ("ps", "mobiGlas")].map(|(b, l)| chip(&[b], l)));
             for p in [ship(), full.clone(), Panel { status: "NO CONTROLLER".into(), ..ship() }, Panel { sub: "ITEM".into(), ..ship() }, Panel { badge: "OFF".into(), tone: Tone::Alert, ..ship() }] {
-                let pic = draw(&f, &p, 1.0);
+                let pic = whole(&f, &p, 1.0);
                 assert_eq!((pic.w, pic.h), (bare.w, bare.h));
             }
             // The same dials in the same place, under however many lines.
-            let (a, b) = (draw(&f, &ship(), 1.0), draw(&f, &full, 1.0));
+            let (a, b) = (whole(&f, &ship(), 1.0), whole(&f, &full, 1.0));
             let from = (a.h - 2 * OUT as usize) * a.w * 4;
             assert!(a.rgba[from..] == b.rgba[from..]);
             // They stand on the bottom line, and no taller than this without the alerts.
@@ -962,7 +1063,7 @@ mod tests {
                 c.label = "interaction with a very long name / hold: another very long name / 2x: and a third".into();
                 c.mark = Some(Mark { on: true, assumed: true });
             }
-            let pic = draw(&fonts(detail), &p, 1.0);
+            let pic = whole(&fonts(detail), &p, 1.0);
             let side = (WIDTH as usize - 900) / 2;
             assert!((0..pic.h).all(|y| (0..side).chain(pic.w - side..pic.w).all(|x| alpha(&pic, x, y) == 0)));
             assert!((0..pic.w).all(|x| alpha(&pic, x, 0) == 0));
@@ -976,14 +1077,14 @@ mod tests {
             let lights = |on| {
                 let mut p = ship();
                 p.chips[1].mark = Some(Mark { on, assumed: false });
-                draw(&f, &p, 1.0)
+                whole(&f, &p, 1.0)
             };
             // A segment is some 2000 units large.
             assert!(count(&lights(true), CYAN) > count(&lights(false), CYAN) + 1500);
             let down = buttons::bit("down");
-            let pressed = draw(&f, &Panel { down, ..ship() }, 1.0);
-            assert!(count(&pressed, WHITE) > count(&draw(&f, &ship(), 1.0), WHITE) + 1500);
-            assert!(pressed != draw(&f, &Panel { down, long: down, ..ship() }, 1.0));
+            let pressed = whole(&f, &Panel { down, ..ship() }, 1.0);
+            assert!(count(&pressed, WHITE) > count(&whole(&f, &ship(), 1.0), WHITE) + 1500);
+            assert!(pressed != whole(&f, &Panel { down, long: down, ..ship() }, 1.0));
         }
     }
 

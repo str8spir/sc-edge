@@ -1,6 +1,42 @@
 # Changelog
 
 ```
+NEW IN 0.27.3
+Four things the HUD does by itself. "Show a missile, three hits and a ship's start" on page HUD plays three of them.
+- Red alert: with a missile on its way everything else fades and the button for decoys stands large in its place, with
+  how many are left. It jumps a little with every one you drop. After that the HUD comes back from the middle outwards.
+  All your buttons work all the while. The light bar flashes slower than before, under three times a second.
+- Start up with the ship: take a pilot's seat and its systems are checked line by line, from the game's own data, while
+  the dials sweep round and the buttons snap in; under three seconds, and any press ends it. Getting up folds the HUD
+  to a line. Up for less than twenty seconds it does not play again.
+- Buttons spring out: a new way to change layers, "spring", and the one that is set now. Slide is one click away.
+- What a hit cost you: shields and hull in a ship, your health on foot. The bar drops at once, what you lost stays red
+  for a moment and then drains.
+Your six ideas. Each has its switch; page HUD, "Above the HUD", unless it says otherwise.
+- Check lists for ships: take-off, landing, before a jump, leaving. The game's own data ticks a line, the button for
+  the next one is named and lit. You press every one of them. A list goes away by itself when it is done or ignored.
+- Landing by feel: below 150 m the height and how fast you sink stand above the HUD, and the grips tick, quicker as
+  the ground comes nearer, silent while you hover. With the gear still up its button calls. Page Haptics: Landing.
+- Contract line: what is next, how far you are and how long is left, while you hold L1, and by itself when the
+  objective changes and at ten and two minutes left.
+- Rest: after ten seconds without news the HUD thins out to 15%. Any press, change or warning brings it back.
+- Breath and heartbeat: out of breath you feel your heart, with little oxygen your breath. Page Haptics.
+- Co-pilot voice: 23 short lines (missile, shields down, gear still up, ten seconds, heights while landing...) in
+  four recorded voices, Sarah, Emma, George, Michael. In the headset, on the controller's speaker, or off, and "Hear
+  it", on page Voice. Quiet while your microphone is on. The lines were made with Kokoro (Apache-2.0); nothing is
+  synthesised on your PC.
+Looks
+- Nine HUD designs: compact, keys, orbit, core, cluster, classic ring, line, rails, strip. Four finishes: solid,
+  glass, hologram, bare. Seven ways to change layers: fade, sweep, slide, spring, unfold, glitch, still. A visor curve.
+  New from the start: classic ring, glass, spring. What you set yourself stays.
+- Take the HUD apart: left hand, right hand, middle and the rest are boxes of their own to drag and size. Every
+  design keeps its own arrangement.
+- The HUD draws on a thread of its own: a slow picture no longer holds up a button.
+Also
+- The Edge is hidden from the game however it connects, and the log of the last run is kept as sc-edge.old.log.
+- Typing by voice loses no double letters when the PC is busy, and falls back on the commands' recogniser when the
+  downloaded files do not work.
+
 NEW IN 0.27.2 (with everything of 0.27.1, which had not run on Windows before either)
 - Voice commands: while you hold Mute + R1 a list above the HUD shows what you can say where you are, in your own
   words if you set some, and a dot for what is on. After you let go it shows what it understood. You have twelve

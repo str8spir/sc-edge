@@ -95,7 +95,7 @@ mod tests {
         let m = crate::map::Mapper::new(crate::map::read(crate::map::OWN).unwrap());
         let mut panel = crate::hud::Hud::default().step(0.0, 0, &m, true, false);
         let r2 = crate::buttons::bit("r2");
-        panel.pops = vec![Chip { buttons: r2, either: false, how: "hold".into(), label: "Quantum travel".into(), mark: None }];
+        panel.pops = vec![Chip::new(r2, "hold", "Quantum travel")];
         panel.glow = Some((r2, [80, 240, 140]));
         let fonts = Fonts::load().unwrap();
         let now = || shown.lock().unwrap().0;
