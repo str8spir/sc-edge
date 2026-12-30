@@ -171,36 +171,30 @@ impl LiveMotion for Feed {
     }
 }
 
-/// Deletes this program's own recordings in `dir`, "dbox-<seconds>.jsonl", but for the newest `keep`.
-pub fn thin(dir: &Path, keep: usize) {
-    let mut all: Vec<(u64, std::path::PathBuf)> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().into_string().ok()?;
-            Some((name.strip_prefix("dbox-")?.strip_suffix(".jsonl")?.parse().ok()?, e.path()))
-        })
-        .collect();
-    all.sort();
-    for (_, old) in all.iter().rev().skip(keep) {
-        let _ = std::fs::remove_file(old);
+/// Writes the feed down while a test runs.
+#[derive(Clone)]
+pub struct Recorder(Arc<Shared>);
+
+impl Recorder {
+    /// Everything from now on goes into this file; `None` ends that.
+    pub fn record(&self, file: Option<&Path>) {
+        *lock(&self.0.record) = file.and_then(|p| std::fs::File::create(p).ok()).map(std::io::BufWriter::new);
     }
 }
 
-/// Listens on 127.0.0.1 until the runtime ends. Call inside a tokio runtime. All events go to `record`.
-pub fn start(port: u16, (cert, key): (Vec<u8>, Vec<u8>), record: Option<&Path>, say: Sender<Said>) -> Result<SocketAddr, String> {
+/// Listens on 127.0.0.1 until the runtime ends. Call inside a tokio runtime.
+pub fn start(port: u16, (cert, key): (Vec<u8>, Vec<u8>), say: Sender<Said>) -> Result<(SocketAddr, Recorder), String> {
     let at = SocketAddr::from(([127, 0, 0, 1], port));
     let incoming = TcpIncoming::bind(at).map_err(|e| format!("port {port} cannot be opened ({e}); is another receiver running?"))?;
     let at = incoming.local_addr().map_err(|e| e.to_string())?;
     let tls = ServerTlsConfig::new().identity(Identity::from_pem(cert, key));
-    let record = record.and_then(|p| std::fs::File::create(p).ok()).map(std::io::BufWriter::new);
-    let feed = Feed(Arc::new(Shared { say: say.clone(), defs: Mutex::default(), record: Mutex::new(record), since: Instant::now() }));
+    let shared = Arc::new(Shared { say: say.clone(), defs: Mutex::default(), record: Mutex::new(None), since: Instant::now() });
+    let feed = Feed(shared.clone());
     let server = Server::builder().tls_config(tls).map_err(|e| format!("the D-BOX certificate is not usable: {e}"))?.add_service(LiveMotionServer::new(feed));
     tokio::spawn(async move {
         if let Err(e) = server.serve_with_incoming(incoming).await {
             let _ = say.send(Said::Line(format!("D-BOX: the listener stopped: {e}")));
         }
     });
-    Ok(at)
+    Ok((at, Recorder(shared)))
 }

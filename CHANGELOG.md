@@ -1,6 +1,28 @@
 # Changelog
 
 ```
+NEW IN 0.28.0
+One program
+- Everything is inside sc-edge.exe: no folders beside it, no .cmd files, no black window. What is yours lies in
+  one folder, sc-user: settings, log files, voice files, test sessions.
+- Your settings of 0.27 and before are found and taken along, sc-edge.toml with the passphrase too.
+- Page Start: whether the pad, the game, the buttons and the shots are there, and what to do where one is not. The
+  passphrase, the voice downloads, the feel test and test mode are buttons there.
+- Start with Windows (page General): it waits by the clock, wakes when the game starts and goes back to waiting after it.
+- Logs: a page to read and search them, a file for each start, and one button that packs a report without your
+  passphrase and keys.
+Clips
+- Mute + D-pad right: tap to save the last 30 seconds, hold to start and end a recording. The last 30 seconds are only
+  kept ready after you switch that on, page Clips. Ctrl+Alt+S and Ctrl+Alt+R do the same.
+- They land in Videos, SC Edge, with a list of what you pressed and what the game got. The HUD can be left out.
+AI helper
+- Page AI helper: a chat with the AI of your choice, with your own key or one that runs on this PC.
+- In the game, Mute + D-pad left asks about what is on the screen, and the answer stands in a box of its own. Hold it
+  to say your question.
+The controller
+- A second way of reading it, for this app alone, timed by the controller's own clock. Page General, "Reading the
+  controller", has the shared way as well, and how soon a second press counts as a bounce of the first.
+
 NEW IN 0.27.4
 - A missile while you hold L1 or R1: the red light could stand on a button that does something else there, such as guns
   off. Now it says "Missile! Let go for decoys" instead.
@@ -171,7 +193,6 @@ NEW IN 0.24.1
   press Options again if the two get out of step.
 
 NEW IN 0.24.0 (first build of the big update, none of it run on Windows yet)
-Unpack the whole folder: ui, pages and openvr_api.dll must stay beside sc-edge.exe.
 - Settings: click the diamond icon by the clock. Sliders with test buttons, every feel playable,
   HUD designer, button editor, "My changes". Your changes are kept in sc-user.
 - Haptics: per weapon, ship weapon and ship profiles, trigger bump, footsteps, sync delay and lead,

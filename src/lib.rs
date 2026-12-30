@@ -1,6 +1,12 @@
 //! Star Citizen on a DualSense Edge. Your presses go to the game as gamepad, keys and mouse;
 //! the game's telemetry only decides what a press means, and never presses anything itself.
 pub mod arms;
+pub mod clips;
+pub mod desk;
+pub mod fetch;
+pub mod home;
+pub mod steady;
+pub mod journal;
 pub mod buttons;
 pub mod config;
 pub mod context;
@@ -30,6 +36,7 @@ pub mod fine;
 pub mod gamelog;
 pub mod gun;
 pub mod gyro;
+pub mod helper;
 pub mod ship;
 pub mod tables;
 pub mod hud;

@@ -231,6 +231,10 @@ pub fn keep_in(_file: std::path::PathBuf) {}
 #[cfg(not(windows))]
 pub fn edit(_on: bool) {}
 #[cfg(not(windows))]
+pub fn unseen(_on: bool) -> bool {
+    false
+}
+#[cfg(not(windows))]
 pub fn reset() {}
 #[cfg(not(windows))]
 pub fn lift(_by: i32) {}
@@ -238,7 +242,7 @@ pub fn lift(_by: i32) {}
 pub fn nudge(_dx: i32, _dy: i32, _zoom: f32) {}
 
 #[cfg(windows)]
-pub use win::{across, edit, keep_in, lift, nudge, reset, show};
+pub use win::{across, edit, keep_in, lift, nudge, reset, show, unseen};
 
 #[cfg(windows)]
 pub fn start(slot: usize, corner: &str, shown: Shown) {
@@ -273,6 +277,9 @@ mod win {
     /// the strip's own pixels.
     static STRIP_AT: [AtomicI32; 2] = [AtomicI32::new(0), AtomicI32::new(0)];
     static LIFT: AtomicI32 = AtomicI32::new(0);
+    /// Left out of what is filmed off the screen.
+    static UNSEEN: AtomicBool = AtomicBool::new(false);
+    static REFUSED: AtomicBool = AtomicBool::new(false);
 
     /// What each window has on screen, kept in its own memory.
     #[derive(Default)]
@@ -282,6 +289,7 @@ mod win {
         moving: bool,
         editing: bool,
         ticks: u32,
+        unseen: bool,
     }
 
     struct Held(MutexGuard<'static, Option<Layout>>);
@@ -366,6 +374,12 @@ mod win {
         LIFT.store(by, SeqCst);
     }
 
+    /// Keeps the HUD out of clips; you still see it. True once when Windows would not have it.
+    pub fn unseen(on: bool) -> bool {
+        UNSEEN.store(on, SeqCst);
+        REFUSED.swap(false, SeqCst)
+    }
+
     pub fn edit(on: bool) {
         EDIT.store(on, SeqCst);
     }
@@ -437,6 +451,13 @@ mod win {
 
     /// Moves and sizes the window to the newest picture, in its place.
     unsafe fn refresh(window: HWND, st: &mut State) {
+        let unseen = UNSEEN.load(SeqCst);
+        if unseen != st.unseen {
+            st.unseen = unseen;
+            if SetWindowDisplayAffinity(window, if unseen { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }) == 0 {
+                REFUSED.store(true, SeqCst);
+            }
+        }
         let editing = EDIT.load(SeqCst);
         if editing != st.editing {
             st.editing = editing;

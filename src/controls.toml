@@ -1348,6 +1348,18 @@ t = "hold: proximity voice"
 layer = "comms"
 game = "player_input_optical_tracking/foip_pushtotalk_proximity"
 [[bind]]
+b = "left"
+do = "helper"
+t = "ask AI (hold: talk)"
+layer = "comms"
+game = "sc-edge/helper"
+[[bind]]
+b = "right"
+do = "clip"
+t = "clip (hold: record)"
+layer = "comms"
+game = "sc-edge/clip"
+[[bind]]
 b = "r1"
 do = "voice"
 t = "hold: voice command"

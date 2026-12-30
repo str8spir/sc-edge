@@ -1,29 +1,25 @@
 //! The settings window: a small web page served by the app to this PC only, shown in its own window.
-//! The page's files are in `ui` and `pages` beside the program, so they can change without a new build.
+//! The page's files are inside the program; a `ui` or `pages` folder of your own beside it goes first, so they can
+//! change without a new build.
 
+use crate::home::{self, Home};
+use crate::journal::{self, Journal};
 use crate::settings::Settings;
 use crate::{buttons, demo, draw, edits, hud, look, map};
 use serde_json::{json, Value as Json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 const BODY: usize = 2 * 1024 * 1024;
 
-/// The copies used when a file beside the program is gone.
-const BUILT_IN: [(&str, &str); 3] = [
-    ("ui/index.html", include_str!("../ui/index.html")),
-    ("ui/app.js", include_str!("../ui/app.js")),
-    ("ui/app.css", include_str!("../ui/app.css")),
-];
-
 pub struct Panel {
     pub settings: Settings,
-    /// The program's folder, and yours.
-    pub dir: PathBuf,
-    pub user: PathBuf,
+    /// Where the program and your own things are.
+    pub home: Home,
+    pub journal: Journal,
     pub token: String,
 }
 
@@ -173,7 +169,7 @@ fn answer(panel: &Panel, q: &Request, port: u16) -> Answer {
         };
     }
     let path = if q.path == "/" { "ui/index.html" } else { &q.path[1..] };
-    file(&panel.dir, path)
+    file(&panel.home.program, path)
 }
 
 /// Only plain names, one folder deep, from `ui` and `pages`.
@@ -188,9 +184,8 @@ fn file(dir: &Path, path: &str) -> Answer {
         Some("png") => "image/png",
         _ => return text("404 Not Found", "nothing here"),
     };
-    let found = ok.then(|| std::fs::read(dir.join(path)).ok().or_else(|| BUILT_IN.iter().find(|b| b.0 == path).map(|b| b.1.as_bytes().to_vec()))).flatten();
-    match found {
-        Some(body) => ("200 OK", kind, body),
+    match ok.then(|| home::file(dir, path)).flatten() {
+        Some(body) => ("200 OK", kind, body.into_owned()),
         None => text("404 Not Found", "nothing here"),
     }
 }
@@ -242,30 +237,30 @@ fn call(panel: &Panel, q: &Request, api: &str) -> Result<Answer, String> {
             give(json!({}))
         }
         ("GET", "feels") => give(demo::SCENES.iter().map(|f| json!({ "group": f.group, "name": f.name })).collect()),
-        ("GET", "binds") => give(edits::binds(&panel.dir, &panel.user)?),
+        ("GET", "binds") => give(edits::binds(&panel.home.program, &panel.home.user)?),
         ("POST", "bind") => {
-            edits::set_bind(&panel.user, &body(q)?)?;
+            edits::set_bind(&panel.home.user, &body(q)?)?;
             give(json!({}))
         }
         ("POST", "tune") => {
             let j = body(q)?;
-            edits::set_tune(&panel.user, word(&j, "section")?, word(&j, "key")?, j["value"].as_f64())?;
+            edits::set_tune(&panel.home.user, word(&j, "section")?, word(&j, "key")?, j["value"].as_f64())?;
             give(json!({}))
         }
-        ("GET", "hud") => give(edits::hud(&panel.user)?),
+        ("GET", "hud") => give(edits::hud(&panel.home.user)?),
         ("POST", "hud") => {
             let j = body(q)?;
-            edits::set_hud(&panel.user, word(&j, "key")?, j["name"].as_str(), &j["value"])?;
+            edits::set_hud(&panel.home.user, word(&j, "key")?, j["name"].as_str(), &j["value"])?;
             give(json!({}))
         }
-        ("GET", "changes") => give(edits::changes(&panel.user)),
+        ("GET", "changes") => give(edits::changes(&panel.home.user)),
         ("POST", "icon") => {
-            edits::add_icon(&panel.user, param(&q.query, "name").ok_or("a name is missing")?, &q.body)?;
+            edits::add_icon(&panel.home.user, param(&q.query, "name").ok_or("a name is missing")?, &q.body)?;
             give(json!({}))
         }
         ("GET", "icon") => {
             let name = param(&q.query, "name").filter(|n| edits::plain(n)).ok_or("no such picture")?;
-            let own = std::fs::read(panel.user.join("icons").join(format!("{name}.png")));
+            let own = std::fs::read(panel.home.user.join("icons").join(format!("{name}.png")));
             let data = match own {
                 Ok(d) => d,
                 Err(_) if draw::ART.contains(&name) => png(&draw::built_in(name, 64))?,
@@ -274,6 +269,36 @@ fn call(panel: &Panel, q: &Request, api: &str) -> Result<Answer, String> {
             Ok(("200 OK", "image/png", data))
         }
         ("GET", "preview") => Ok(("200 OK", "image/png", png(&preview(panel, &q.query)?)?)),
+        ("GET", "log") => {
+            let (next, lines) = panel.journal.since(param(&q.query, "from").and_then(|n| n.parse().ok()).unwrap_or(0));
+            give(json!({ "next": next, "lines": lines, "file": panel.journal.path().file_name().map(|n| n.to_string_lossy()) }))
+        }
+        ("POST", "show") => {
+            let folder = match word(&body(q)?, "what")? {
+                "logs" => panel.home.logs(),
+                "tests" => panel.home.tests(),
+                "yours" => panel.home.user.clone(),
+                _ => return Err("no such folder".to_owned()),
+            };
+            crate::desk::show(&folder);
+            give(json!({}))
+        }
+        ("POST", "report") => {
+            let path = journal::report(&panel.home).map_err(|e| e.to_string())?;
+            crate::desk::show(&path);
+            give(json!({ "file": path.file_name().map(|n| n.to_string_lossy()) }))
+        }
+        ("POST", "passphrase") => {
+            let j = body(q)?;
+            let words = word(&j, "words")?.trim();
+            if words.is_empty() {
+                return Err("Paste the passphrase first.".to_owned());
+            }
+            sc_telemetry_client::Passphrase::parse(words).map_err(|e| e.to_string())?;
+            crate::config::keep_passphrase(&panel.home.config(), words)?;
+            s.push("app", "restart", None);
+            give(json!({}))
+        }
         ("GET", "live") => give(next_live(param(&q.query, "seen").and_then(|n| n.parse().ok()))),
         _ => Ok(text("404 Not Found", "nothing here")),
     }
@@ -292,7 +317,7 @@ fn png(p: &draw::Picture) -> Result<Vec<u8>, String> {
 fn preview(panel: &Panel, query: &str) -> Result<draw::Picture, String> {
     let case = param(query, "case").unwrap_or("weapon");
     let mut fonts = draw::Fonts::load()?;
-    fonts.look = look::Look::load(&panel.user, |_| {})?;
+    fonts.look = look::Look::load(&panel.home.user, |_| {})?;
     let (context, tags, held): (map::Context, &[&str], &str) = match case {
         "hands" => (map::Context::Foot, &["hands"], ""),
         "ship" => (map::Context::Ship, &["flying"], ""),
@@ -300,7 +325,7 @@ fn preview(panel: &Panel, query: &str) -> Result<draw::Picture, String> {
         "extras" => (map::Context::Foot, &["weapon"], "l1"),
         _ => (map::Context::Foot, &["weapon"], ""),
     };
-    let mut m = map::Mapper::new(edits::effective(&panel.dir, &panel.user)?);
+    let mut m = map::Mapper::new(edits::effective(&panel.home.program, &panel.home.user)?);
     let mut h = hud::Hud::default();
     h.hide = fonts.look.hidden();
     let input = crate::pad::Input { buttons: buttons::bit(held), sticks: [128; 4], ..Default::default() };
@@ -337,6 +362,7 @@ fn preview(panel: &Panel, query: &str) -> Result<draw::Picture, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     fn ask(port: u16, head: &str) -> String {
         let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -351,7 +377,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sc-panel-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("user")).unwrap();
         std::fs::write(dir.join("secret.html"), "secret").unwrap();
-        let url = start(Panel { settings: Settings::default(), dir: dir.clone(), user: dir.join("user"), token: "word".into() }).unwrap();
+        let url = start(Panel { settings: Settings::default(), home: Home { program: dir.clone(), user: dir.join("user") }, journal: Journal::default(), token: "word".into() }).unwrap();
         let port: u16 = url.split([':', '/']).nth(4).unwrap().parse().unwrap();
         let get = |path: &str, host: &str, token: &str| ask(port, &format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nX-Token: {token}\r\n\r\n"));
         let host = format!("127.0.0.1:{port}");
@@ -371,7 +397,7 @@ mod tests {
 
     #[test]
     fn another_design_can_be_looked_at_without_choosing_it() {
-        let panel = Panel { settings: Settings::default(), dir: PathBuf::new(), user: PathBuf::from("no-such-folder"), token: String::new() };
+        let panel = Panel { settings: Settings::default(), home: Home { program: PathBuf::new(), user: PathBuf::from("no-such-folder") }, journal: Journal::default(), token: String::new() };
         let picture = |query: &str| preview(&panel, query).unwrap();
         let same = |a: &draw::Picture, b: &draw::Picture| (a.w, a.h) == (b.w, b.h) && a.rgba == b.rgba;
         let saved = picture("case=ship");

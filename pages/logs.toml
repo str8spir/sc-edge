@@ -1,0 +1,4 @@
+id = "logs"
+title = "Logs"
+order = 95
+custom = "logs.js"

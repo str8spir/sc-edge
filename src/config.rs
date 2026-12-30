@@ -36,7 +36,7 @@ game_log = "auto"
 # The HUD strip on screen: "bottom", "top" or "off". It needs the game in a window or borderless.
 display = "bottom"
 
-# THE BUTTONS. What each one does is in sc-controls.toml, beside this file.
+# THE BUTTONS. What each one does is in the settings window, page Controls.
 # false: the app sends the game nothing.
 controls = true
 # Keys and mouse go out only while Star Citizen's window is in front.

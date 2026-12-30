@@ -1,6 +1,6 @@
 [package]
 name = "sc-edge"
-version = "0.27.4"
+version = "0.28.0"
 edition = "2021"
 publish = false
 
@@ -18,14 +18,22 @@ serde_json = "1"
 opus-pure = "0.2.7"
 unsafe-libopus = "0.2"
 libloading = "0.8"
+# No second TLS engine beside the one the game connection uses: two of them make rustls refuse to choose.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+jpeg-encoder = "0.6"
 fontdue = "0.9"
 png = "0.17"
+ring = "0.17"
+flate2 = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 
 [target.'cfg(windows)'.dependencies]
 vigem-client = { version = "0.1.4", features = ["unstable_xtarget_notification"] }
 hidapi = "2"
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_System_Console", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_System_IO", "Win32_Storage_FileSystem", "Win32_Security", "Win32_UI_Shell", "Win32_Media", "Win32_Media_Audio", "Win32_Devices_DeviceAndDriverInstallation"] }
+# For the clip recorder: Direct3D, Media Foundation and the sound of the PC.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Media_MediaFoundation", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Security"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_System_Console", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_System_IO", "Win32_Storage_FileSystem", "Win32_Security", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_Media", "Win32_Media_Audio", "Win32_Devices_DeviceAndDriverInstallation", "Win32_System_SystemInformation", "Win32_System_Registry", "Win32_System_Diagnostics_ToolHelp", "Win32_Devices_HumanInterfaceDevice", "Win32_System_Com"] }
 
 [build-dependencies]
 tonic-prost-build = "0.14"

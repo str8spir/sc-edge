@@ -149,7 +149,7 @@ impl Voice {
             let offered = self.offered(o, &fits);
             (self.list, self.verdict) = (offered.clone(), None);
             match ears.as_deref_mut() {
-                None => out.say.push("Voice commands: the speech files are missing. Run \"Get voice files.cmd\".".into()),
+                None => out.say.push("Voice commands: the speech files are missing. Get them on the settings' Start page.".into()),
                 Some(_) if offered.is_empty() => out.say.push("No voice command works here.".into()),
                 Some(e) => {
                     self.begin(16_000);

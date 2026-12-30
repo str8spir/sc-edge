@@ -1,4 +1,6 @@
-use std::io::Write;
+// One program with windows of its own: no black window beside it.
+#![windows_subsystem = "windows"]
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
@@ -10,11 +12,14 @@ use sc_edge::headset::{from_settings::Link, Headset};
 use sc_edge::engine::{Engine, Output, Strengths};
 use sc_edge::gamelog::{self, Held, Tail};
 use sc_edge::hud::Hud;
-use sc_edge::pad::{Input, Pad};
+use sc_edge::pad::{Input, Pad, Reach};
+use sc_edge::steady;
 use sc_edge::map::{self, Mapper};
 use sc_edge::look::{self, Look};
+use sc_edge::home::Home;
+use sc_edge::journal::Journal as Notes;
 use sc_edge::settings::Settings;
-use sc_edge::{panel, tray};
+use sc_edge::{desk, fetch, home, panel, tray};
 use sc_edge::{buttons, config, context, demo, hud, overlay, rebinds, snapshot, testing};
 use sc_telemetry_client::{stream, ConnectionStatus, Passphrase};
 
@@ -28,86 +33,120 @@ struct Log {
     clear: bool,
 }
 
-/// Lines go to the window and to a file that starts anew each time.
-#[derive(Clone)]
-struct Notes(Arc<Mutex<Option<std::fs::File>>>, Instant);
+/// The switch for a start asked for in the settings window, which then opens again.
+const WINDOW: &str = "--window";
 
-impl Notes {
-    fn say(&self, text: &str) {
-        let line = format!("[{:8.2}] {text}", self.1.elapsed().as_secs_f64());
-        println!("{line}");
-        if let Some(f) = self.0.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-            let _ = writeln!(f, "{line}");
-        }
-    }
+/// How a run ended: for good, or to start again with these switches.
+enum End {
+    Quit,
+    Again(Vec<&'static str>),
 }
 
 fn main() {
     #[cfg(windows)]
-    if std::env::args().any(|a| a == "--probe") {
+    if desk::has("--probe") {
         // A copy of this program that HidHide does not let through: can it still open a Sony pad?
-        let seen = sc_edge::pad::real::Finder::new().map(|mut f| f.find().is_some());
-        std::process::exit(match seen { Ok(false) => 0, Ok(true) => 10, Err(_) => 11 });
+        let seen = sc_edge::pad::real::Finder::new().map(|mut f| (f.sees(), f.find(Reach::Before, |_| {}).is_some()));
+        std::process::exit(match seen { Ok((_, true)) => 10, Ok((true, false)) => 12, Ok(_) => 0, Err(_) => 11 });
     }
-    if let Err(e) = run() {
-        println!("\n{e}\n\nPress Enter to close.");
-        let _ = std::io::stdin().read_line(&mut String::new());
-        std::process::exit(1);
+    let home = Home::find();
+    if desk::has("--restore") {
+        if let Err(e) = give_back(&home, |_| {}) {
+            desk::tell(&e);
+        }
+        return;
     }
-}
-
-fn ask_passphrase() -> Result<String, String> {
-    println!("In the game: Options > Comms, FOIP, VR & Head Tracking.");
-    println!("Set Game Telemetry to Yes, then click Game Telemetry Passphrase to copy it.");
-    println!("Paste it here and press Enter (it is kept in sc-edge.toml on this PC only).");
-    println!("Or just press Enter to run the button HUD without the game's data:");
-    let mut s = String::new();
-    std::io::stdin().read_line(&mut s).map_err(|e| e.to_string())?;
-    Ok(s.trim().to_owned())
-}
-
-fn run() -> Result<(), String> {
-    println!("Star Citizen Edge {} - unofficial, not endorsed or supported by RSI or Cloud Imperium Games.", env!("CARGO_PKG_VERSION"));
-    println!("Your presses go to the game as a gamepad, keys and mouse. The game's data only decides what a");
-    println!("press means; it never presses anything. Nothing goes to the internet.");
-    println!("Hold Create + Options for a second to switch the buttons off and on. Ctrl+Alt+H hides the HUD. Close this window to end.\n");
-    let demo = std::env::args().any(|a| a == "--demo");
-    let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)).unwrap_or_default();
-    let file = dir.join("sc-edge.toml");
-    let mut c = config::load(&file)?;
+    if desk::has("--clip-test") {
+        sc_edge::clips::trial(&home);
+        return;
+    }
     // Two copies fight over the pad and the game's feed, and the older one wins without a word.
     #[cfg(windows)]
-    if !demo && (!sc_edge::win::only_one() || c.dbox && std::net::TcpListener::bind(("127.0.0.1", c.dbox_port)).is_err()) {
-        return Err(format!("SC Edge is already running (or something else holds port {}). Close the other window, then start this one.", c.dbox_port));
+    if !alone() {
+        return;
     }
-    // The last run's log stays beside the new one: what went wrong is often asked for after a restart.
-    let log = dir.join("sc-edge.log");
-    let _ = std::fs::rename(&log, dir.join("sc-edge.old.log"));
-    let notes = Notes(Arc::new(Mutex::new(std::fs::File::create(log).ok())), Instant::now());
-    {
-        // A fault goes into the log too, not only into a window that closes.
-        let (notes, usual) = (notes.clone(), std::panic::take_hook());
-        std::panic::set_hook(Box::new(move |fault| {
-            if let Ok(mut f) = notes.0.try_lock() {
-                if let Some(f) = f.as_mut() {
-                    let _ = writeln!(f, "[{:8.2}] FAULT in {}: {fault}", notes.1.elapsed().as_secs_f64(), std::thread::current().name().unwrap_or("a helper"));
-                }
-            }
-            usual(fault);
-        }));
+    let mut woken = false;
+    if desk::has(desk::WAIT) {
+        match tray::wait() {
+            tray::Woken::Game => woken = true,
+            tray::Woken::Hand => {}
+            tray::Woken::Quit => return,
+        }
+    }
+    match run(&home, woken) {
+        Ok(End::Quit) => {}
+        Ok(End::Again(switches)) => desk::again(&switches),
+        Err(e) => {
+            desk::tell(&e);
+            std::process::exit(1);
+        }
+    }
+}
+
+/// Whether this is the only copy. A waiting one is told to go on instead; one that is just ending gets a moment for
+/// it, and longer when it started this one.
+#[cfg(windows)]
+fn alone() -> bool {
+    let after = desk::has(desk::AFTER);
+    let until = Instant::now() + Duration::from_secs(if after { 15 } else { 3 });
+    loop {
+        if sc_edge::win::only_one() {
+            return true;
+        }
+        if !after && tray::wake() {
+            return false;
+        }
+        if Instant::now() >= until {
+            desk::tell("SC Edge is already running. Its icon is by the clock.");
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// A run that was cut off may have left the pad hidden, also one of another version in a folder beside this one:
+/// its note is there, and this program is not yet let through to see the pad.
+fn give_back(home: &Home, say: impl Fn(&str)) -> Result<(), String> {
+    #[cfg(windows)]
+    for note in std::iter::once(home.hidden()).chain(beside(&home.program).into_iter().map(|f| f.join("hidden-pad.txt"))) {
+        match sc_edge::win::Hider::restore(&note) {
+            Ok(true) => say("The Edge was still hidden from an earlier run; it is shown again."),
+            Ok(false) => {}
+            Err(e) => return Err(format!("An earlier run left the Edge hidden and it could not be undone: {e}.")),
+        }
+    }
+    let _ = (home, say);
+    Ok(())
+}
+
+/// `woken`: started by the game's start, so it goes back to waiting when the game has ended.
+fn run(home: &Home, woken: bool) -> Result<End, String> {
+    let demo = desk::has("--demo");
+    let (dir, user) = (home.program.clone(), home.user.clone());
+    std::fs::create_dir_all(&user).map_err(|e| format!("{} cannot be made: {e}", user.display()))?;
+    let taken = home.take_over();
+    let mut c = config::load(&home.config())?;
+    let notes = home.new_log().map_or_else(|_| Notes::default(), |(path, file)| Notes::to(path, file));
+    notes.catch_faults();
+    notes.say(&format!("SC Edge {} - unofficial, not endorsed or supported by RSI or Cloud Imperium Games.", env!("CARGO_PKG_VERSION")));
+    notes.say(&format!("Your folder: {}", user.display()));
+    if let Some(from) = taken {
+        notes.say(&format!("Your passphrase and settings were taken over from {}", from.display()));
+    }
+    if woken {
+        notes.say("Woken by the game's start.");
+    }
+    #[cfg(windows)]
+    if !demo && c.dbox && std::net::TcpListener::bind(("127.0.0.1", c.dbox_port)).is_err() {
+        return Err(format!("Another program holds port {}, where the game's D-BOX feed arrives. Close it, or an older SC Edge that still runs.", c.dbox_port));
     }
 
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().map_err(|e| e.to_string())?;
     let (mut game, mut direct) = (None, None);
     if !demo {
-        if c.passphrase.trim().is_empty() {
-            c.passphrase = ask_passphrase()?;
-            if !c.passphrase.is_empty() {
-                config::keep_passphrase(&file, &c.passphrase)?;
-            }
-        }
-        if !c.passphrase.trim().is_empty() {
-            let passphrase = Passphrase::parse(&c.passphrase).map_err(|e| e.to_string())?;
+        // Without it the buttons and the HUD run; the settings window's first page asks for it.
+        let passphrase = Some(c.passphrase.trim()).filter(|p| !p.is_empty()).and_then(|p| Passphrase::parse(p).map_err(|e| notes.say(&format!("The passphrase is not usable: {e}"))).ok());
+        if let Some(passphrase) = passphrase {
             let (senders, receivers) = stream::channels();
             let _inside = runtime.enter();
             let task = stream::spawn(stream::Dial { addr: c.address.clone(), passphrase, after_rejection: false, fast_until: None }, senders);
@@ -116,43 +155,30 @@ fn run() -> Result<(), String> {
         }
     }
 
-    // A run that was cut off may have left the pad hidden, also one of another version in a folder beside this one:
-    // its note is there, and this program is not yet let through to see the pad.
-    #[cfg(windows)]
-    for folder in beside(&dir) {
-        match sc_edge::win::Hider::restore(&folder.join("hidden-pad.txt")) {
-            Ok(true) => notes.say("The Edge was still hidden from an earlier run; it is shown again."),
-            Ok(false) => {}
-            Err(e) => notes.say(&format!("WARNING: an earlier run left the Edge hidden and it could not be undone: {e}.")),
-        }
+    if let Err(e) = give_back(home, |s| notes.say(s)) {
+        notes.say(&format!("WARNING: {e}"));
     }
-    if std::env::args().any(|a| a == "--restore") {
-        return Ok(());
-    }
-    // Your own things live beside the versions' folders, so that a new version finds them.
-    let user = dir.parent().unwrap_or(&dir).join("sc-user");
     if let Err(e) = look::set_up(&user) {
         notes.say(&format!("The sc-user folder could not be made: {e}"));
     }
     // What you set in the settings window: it wins over sc-edge.toml, and carries over into new versions.
-    let settings = Settings::open(&dir.join("pages"), &user.join("settings"), |e| notes.say(&e));
+    let settings = Settings::open(&home::pages(&dir), &user.join("settings"), |e| notes.say(&e));
     older(&settings, &c);
     take_up(&mut c, &settings);
     // The game's D-BOX feed. The game looks for it as it starts.
     let (feed_say, feed) = std::sync::mpsc::channel::<Said>();
+    let mut feeding = None::<dbox::server::Recorder>;
     if !demo && c.dbox {
-        let folders = [dir.parent().unwrap_or(&dir).join("sc-user").join("dbox"), dir.join("..").join("..").join("dbox").join("certs")];
+        let folders = [user.join("dbox"), dir.join("..").join("..").join("dbox").join("certs")];
         match dbox::server::certs(&folders) {
             None => notes.say("D-BOX: no certificate found (see README.md); shot and hit feels are guessed as before."),
             Some(pair) => {
                 let _inside = runtime.enter();
-                // Recorded only for a test, about 6 MB a minute; of older recordings here the newest two stay.
-                let record = std::env::args().any(|a| a == "--test").then(|| {
-                    dbox::server::thin(&dir, 2);
-                    dir.join(format!("dbox-{}.jsonl", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())))
-                });
-                match dbox::server::start(c.dbox_port, pair, record.as_deref(), feed_say) {
-                    Ok(at) => notes.say(&format!("D-BOX: listening on {at}. Start the game after this.{}", record.map_or(String::new(), |r| format!(" Recorded to {}", r.display())))),
+                match dbox::server::start(c.dbox_port, pair, feed_say) {
+                    Ok((at, feed)) => {
+                        notes.say(&format!("D-BOX: listening on {at}. Start the game after this."));
+                        feeding = Some(feed);
+                    }
                     Err(e) => notes.say(&format!("D-BOX: {e}")),
                 }
             }
@@ -167,7 +193,7 @@ fn run() -> Result<(), String> {
         std::thread::spawn(move || follow(&log, &notes, &set));
     }
     // Where you bound your own keys in the game.
-    let yours = (if c.game_log == "auto" { gamelog::find() } else { Some(PathBuf::from(&c.game_log)) }).and_then(|p| rebinds::file(&p));
+    let yours = the_log(&c).and_then(|p| rebinds::file(&p));
     match &yours {
         Some(f) if f.is_file() => notes.say(&format!("Your key bindings are read from {}", f.display())),
         _ => notes.say("The game's actionmaps.xml was not found: the built-in keys are sent."),
@@ -201,7 +227,7 @@ fn run() -> Result<(), String> {
     let mut told_drive = None;
     let mut pads = Pads::new()?;
     #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut refused = false;
+    let mut refused = None::<String>;
     // The app's buttons start once there is an Edge to hide.
     #[cfg(windows)]
     let (mut out, mut wanted) = (None::<Controls>, c.controls && !demo);
@@ -243,7 +269,7 @@ fn run() -> Result<(), String> {
         overlay::start(overlay::KEYBOARD, "keyboard", keys_box.clone());
     }
     let chat_key = config::virtual_keys(&c.chat_key).unwrap_or_default();
-    let (mut chat_hidden, mut chat_key_was, mut told_chat) = (false, false, None::<(u32, bool, bool)>);
+    let (mut chat_hidden, mut chat_key_was, mut told_chat) = (false, false, None::<(u32, u64, bool, bool)>);
     let mut keyboard = sc_edge::osk::Keyboard::default();
     let (mut typing_chat, mut entered, mut leave_chat, mut kept) = (false, false, f64::MIN, 0u32);
     let mut told_card = None::<Card>;
@@ -262,15 +288,20 @@ fn run() -> Result<(), String> {
         let notes = notes.clone();
         headset.start(move |s| notes.say(s));
     }
-    on_close();
-    if !demo {
-        let window = panel::Panel { settings: settings.clone(), dir: dir.clone(), user: user.clone(), token: panel::token() };
+    {
+        let window = panel::Panel { settings: settings.clone(), home: home.clone(), journal: notes.clone(), token: panel::token() };
         match panel::start(window) {
             Ok(url) => {
                 // For a browser of your own, or should the icon by the clock be missing.
-                let _ = std::fs::write(dir.join("settings-address.txt"), &url);
+                let _ = std::fs::write(home.address(), &url);
                 notes.say("Settings: click the diamond icon by the clock.");
-                tray::start(url, settings.clone());
+                // Started by hand there must be something to see; woken by the game, it stays out of the way.
+                #[cfg(windows)]
+                if !woken && (settings.flag("general.open_window") || game.is_none() || desk::has(WINDOW)) {
+                    let url = url.clone();
+                    std::thread::spawn(move || tray::open(&url));
+                }
+                tray::start(url, settings.clone(), closing);
             }
             Err(e) => notes.say(&format!("The settings window could not start: {e}")),
         }
@@ -283,14 +314,7 @@ fn run() -> Result<(), String> {
     let mut learned = String::new();
     let mut tuned = None::<(u64, usize, usize)>;
     let (mut trying, mut applied, mut told_live) = (None::<(usize, f64)>, 0u64, f64::MIN);
-    let mut test = if std::env::args().any(|a| a == "--test") {
-        let game_log = if c.game_log == "auto" { gamelog::find() } else { Some(PathBuf::from(&c.game_log)) };
-        let session = testing::Session::new(&dir, game_log)?;
-        notes.say(&format!("Test mode: everything is written to {}", session.dir.display()));
-        Some(session)
-    } else {
-        None
-    };
+    let mut test = if desk::has("--test") { Some(new_test(home, the_log(&c), &feeding, &notes)?) } else { None };
     let mut chord = testing::Chord::default();
     let commands = sc_edge::voice::commands::read(sc_edge::voice::commands::BUILT_IN)?;
     let said: Vec<String> = commands.iter().map(|c| c.id.clone()).collect();
@@ -298,14 +322,15 @@ fn run() -> Result<(), String> {
     publish_commands(&settings, Default::default());
     let mut voice_options = voice_from(&settings, &said);
     let mut voice = sc_edge::voice::Voice::new(commands);
-    let mut ears = {
+    let hear = || {
         let notes = notes.clone();
-        sc_edge::voice::vosk::Vosk::start(dir.parent().unwrap_or(&dir).join("sc-user").join("voice"), move |s| notes.say(&s))
+        sc_edge::voice::vosk::Vosk::start(user.join("voice"), move |s| notes.say(&s))
     };
+    let mut ears = hear();
     // Typing by voice, into the box the pad's keyboard is up for. Its files are looked for whenever it comes up.
     let writer = || {
         let notes = notes.clone();
-        sc_edge::voice::parakeet::Parakeet::start(&dir.parent().unwrap_or(&dir).join("sc-user").join("voice"), move |s| notes.say(&s))
+        sc_edge::voice::parakeet::Parakeet::start(&user.join("voice"), move |s| notes.say(&s))
     };
     let mut better = writer();
     let mut dictate = sc_edge::voice::dictate::Dictate::default();
@@ -314,6 +339,12 @@ fn run() -> Result<(), String> {
         b.names(names.0.clone());
     }
     let mut mic_on = false;
+    let mut clips = sc_edge::clips::Clips::new(sc_edge::clips::folder(&settings));
+    let (mut clip_keys, mut clip_was) = ([Vec::new(), Vec::new()], (0, map::Out::default()));
+    let mut helper = {
+        let notes = notes.clone();
+        sc_edge::helper::Desk::new(settings.clone(), &user, move |s| notes.say(s))
+    };
     #[cfg(windows)]
     let mut mouth = sc_edge::voice::speaker::Speaker::open(&voice_options.device);
     #[cfg(windows)]
@@ -326,7 +357,7 @@ fn run() -> Result<(), String> {
     let (mut note_key_was, mut typing) = (false, None::<(u32, String, std::sync::mpsc::Receiver<Option<String>>)>);
     if demo {
         notes.say("Demo: no game needed. D-pad right / left: next or previous feel. D-pad up / down: next or previous group.");
-        notes.say("Pull and hold R2 (and L2) to feel a gun or tool. Close this window to end.");
+        notes.say("Pull and hold R2 (and L2) to feel a gun or tool. The Start page ends it.");
     }
 
     let mut engine = Engine::default();
@@ -349,7 +380,9 @@ fn run() -> Result<(), String> {
     let mut walk = demo::Walk::default();
     let mut pad: Option<Box<dyn Pad>> = None;
     let mut looked: Option<Instant> = None;
-    let mut input = Input::default();
+    // What the pad said last.
+    let mut raw = Input::default();
+    let (mut clock, mut bounce, mut pressed_at, mut told_gaps) = (steady::Clock::default(), steady::Bounce::default(), 0.0f64, 0.0);
     let (mut told_panel, mut told_place) = (None, String::new());
     let mut last_look = None::<hud::Panel>;
     #[cfg(windows)]
@@ -362,11 +395,62 @@ fn run() -> Result<(), String> {
     let mut real: Option<snapshot::Snapshot> = None;
     let (mut told_status, mut told_state) = (String::new(), String::new());
     let start = Instant::now();
+    let mut end = End::Quit;
+    // Downloads of voice files, running and ended; and those that were dealt with.
+    let (mut fetching, mut fetched) = (Vec::<fetch::Fetch>::new(), Vec::<&'static str>::new());
+    let mut told_startup = None::<bool>;
+    // Woken by the game, the app goes back to waiting once that has ended.
+    let over = Arc::new(AtomicBool::new(false));
+    if woken {
+        let over = over.clone();
+        std::thread::spawn(move || {
+            let mut gone = 0;
+            while gone < 4 {
+                std::thread::sleep(Duration::from_secs(5));
+                gone = if desk::programs().iter().any(|p| p.starts_with(desk::GAME)) { 0 } else { gone + 1 };
+            }
+            over.store(true, SeqCst);
+        });
+    }
     while !STOP.load(SeqCst) {
+        if over.load(SeqCst) {
+            notes.say("The game has ended: back to waiting for it.");
+            end = End::Again(vec![desk::WAIT]);
+            break;
+        }
         // What the settings window asked for.
         for command in settings.commands("app") {
             match command.name.as_str() {
                 "quit" => STOP.store(true, SeqCst),
+                "restart" => {
+                    end = End::Again(if demo { vec!["--demo", WINDOW] } else { vec![WINDOW] });
+                    STOP.store(true, SeqCst);
+                }
+                // The feel test plays the feels one after the other instead of following the game.
+                "feels" => {
+                    end = End::Again(if demo { vec![WINDOW] } else { vec!["--demo", WINDOW] });
+                    STOP.store(true, SeqCst);
+                }
+                "test" => match test.take() {
+                    Some(_) => {
+                        if let Some(feed) = &feeding {
+                            feed.record(None);
+                        }
+                        notes.say("Test mode ended.");
+                    }
+                    None => match new_test(home, the_log(&c), &feeding, &notes) {
+                        Ok(session) => test = Some(session),
+                        Err(e) => notes.say(&format!("WARNING: no test: {e}")),
+                    },
+                },
+                "commands" | "dictation" if !fetching.iter().any(|f| f.way().id == command.name && f.way().end.is_none()) => {
+                    if let Some(set) = fetch::set(&command.name) {
+                        notes.say(&format!("Voice files ({}): the download starts.", set.id));
+                        fetching.retain(|f| f.way().id != set.id);
+                        fetched.retain(|id| *id != set.id);
+                        fetching.push(fetch::Fetch::start(set, user.join("voice")));
+                    }
+                }
                 "hud" => hidden = !hidden,
                 "layout" => {
                     editing = !editing;
@@ -438,6 +522,7 @@ fn run() -> Result<(), String> {
             engine.gauge = settings.flag("haptics.lamps");
             engine.wall = settings.flag("play.wall");
             engine.hold = sc_edge::engine::Hold::named(&settings.text("haptics.tractor_hold"));
+            clip_keys = ["clips.key_record", "clips.key_save"].map(|k| config::virtual_keys(&settings.text(k)).unwrap_or_default());
             mapper.play = play_from(&settings);
             commands_at = f64::MIN;
             mapper.touch_speed = c.touchpad.min(400) as f32 / 100.0;
@@ -451,6 +536,29 @@ fn run() -> Result<(), String> {
         if checked.elapsed() > Duration::from_secs(1) {
             checked = Instant::now();
             settings.refresh(|e| notes.say(&e));
+            let startup = settings.flag("general.startup");
+            if told_startup.replace(startup) != Some(startup) {
+                if let Err(e) = desk::start_with_windows(startup) {
+                    notes.say(&format!("WARNING: {e}"));
+                }
+            }
+            // Voice files that have just arrived work from now on.
+            for way in fetching.iter().map(|f| f.way()).filter(|w| w.end.is_some()) {
+                if fetched.contains(&way.id) {
+                    continue;
+                }
+                fetched.push(way.id);
+                match way.end {
+                    Some(Err(e)) => notes.say(&format!("Voice files ({}): {e}", way.id)),
+                    _ if way.id == "commands" => ears = hear(),
+                    _ => {
+                        better = writer();
+                        if let Some(b) = &better {
+                            b.names(names.0.clone());
+                        }
+                    }
+                }
+            }
             let now = stamps(&dir, &user, &yours);
             if now != changed {
                 changed = now;
@@ -476,12 +584,16 @@ fn run() -> Result<(), String> {
             }
         }
         // The pad.
+        let mut stamp = None;
         match &mut pad {
             Some(p) => match p.read() {
-                Ok(new) => input = new.unwrap_or(input),
+                Ok(new) => {
+                    stamp = new.and_then(|n| n.clock);
+                    raw = new.unwrap_or(raw);
+                }
                 Err(e) => {
                     notes.say(&format!("The controller is gone ({e}). Looking for it again."));
-                    (pad, sent, input) = (None, None, Input::default());
+                    (pad, sent, raw) = (None, None, Input::default());
                     mapper.release();
                 }
             },
@@ -492,7 +604,7 @@ fn run() -> Result<(), String> {
                         notes.say("Looking for the controller.");
                     }
                     looked = Some(Instant::now());
-                    pad = pads.find();
+                    pad = pads.find(reach_now(&settings), |s| notes.say(s));
                     if let Some(p) = &pad {
                         notes.say(&format!("Controller: {}", p.name()));
                     }
@@ -503,13 +615,13 @@ fn run() -> Result<(), String> {
         #[cfg(windows)]
         if wanted && pad.is_some() {
             wanted = false;
-            match Controls::start(&c, &dir, &user, &notes) {
+            match Controls::start(&c, home, &notes) {
                 Ok(controls) => out = Some(controls),
                 // No buttons of the app's: the game then has the Edge alone, not everything twice.
                 Err(e) => {
                     notes.say(&format!("WARNING: THE APP'S BUTTONS ARE OFF, because {e}."));
                     notes.say("The game gets your Edge as it is. Haptics and the HUD still run.");
-                    refused = true;
+                    refused = Some(e);
                 }
             }
         }
@@ -522,6 +634,18 @@ fn run() -> Result<(), String> {
 
         // The game.
         let t = start.elapsed().as_secs_f64();
+        // When the presses were made, by the pad's own clock: the layers' timing goes by that.
+        pressed_at = if raw.clock.is_some() { clock.step(t, stamp) } else { t }.max(pressed_at);
+        let mut input = Input { buttons: bounce.step(pressed_at, raw.buttons, settings.number("general.bounce") / 1000.0), ..raw };
+        if t - told_gaps > 60.0 {
+            told_gaps = t;
+            if let (n @ 1.., longest) = std::mem::take(&mut clock.gaps) {
+                notes.say(&format!("Bluetooth: {n} gaps in the last minute, the longest {:.0} ms. Your presses kept their own timing.", longest * 1000.0));
+            }
+            if let n @ 1.. = std::mem::take(&mut bounce.count) {
+                notes.say(&format!("{n} second presses came faster than a thumb and were taken as one."));
+            }
+        }
         let (status, held);
         if !demo && game.is_none() {
             (status, held) = ("Buttons only: no passphrase, so no game data".to_owned(), Held::empty());
@@ -563,7 +687,7 @@ fn run() -> Result<(), String> {
             status = match &*r.status.borrow() {
                 ConnectionStatus::Connected if stands => "Connected; the game sends nothing now".into(),
                 ConnectionStatus::Connected => "Connected to the game".into(),
-                ConnectionStatus::Unauthenticated => "The game refused the passphrase: empty it in sc-edge.toml and start again".into(),
+                ConnectionStatus::Unauthenticated => "The game refused the passphrase: put it in again on the Start page".into(),
                 _ => "Waiting for the game".to_owned(),
             };
             held = log.lock().unwrap_or_else(|e| e.into_inner()).held.clone();
@@ -598,6 +722,27 @@ fn run() -> Result<(), String> {
             told_live = t;
             let pad_name = pad.as_ref().map_or("No controller", |_| "Edge OK");
             settings.publish("general", serde_json::json!({ "line": format!("{pad_name} \u{b7} {status}") }));
+            #[cfg(windows)]
+            let buttons = (out.is_some(), wanted);
+            #[cfg(not(windows))]
+            let buttons = (false, false);
+            let voice = |id: &str, there: bool| {
+                let way = fetching.iter().map(|f| f.way()).find(|w| w.id == id);
+                let failed = way.as_ref().and_then(|w| w.end.clone()).and_then(|e| e.err());
+                serde_json::json!({ "there": there, "way": way.filter(|w| w.end.is_none()).map(|w| (w.done, w.all)), "failed": failed })
+            };
+            settings.publish("start", serde_json::json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "demo": demo,
+                "pad": pad.as_ref().map(|p| p.name()),
+                "buttons": { "on": buttons.0, "waits": buttons.1, "wanted": c.controls, "why": refused },
+                "game": { "key": game.is_some(), "fits": real.is_some(), "says": status },
+                "log": log.lock().unwrap_or_else(|e| e.into_inner()).found,
+                "dbox": { "wanted": c.dbox, "listens": feeding.is_some(), "fed": fed_at.is_some() },
+                "voice": { "commands": voice("commands", ears.is_some()), "dictation": voice("dictation", better.as_ref().is_some_and(|b| !b.broken())) },
+                "test": test.as_ref().and_then(|t| t.dir.file_name()).map(|n| n.to_string_lossy()),
+            }));
+            settings.publish("clips", clips.status(t));
             settings.publish("haptics", seen_things.status(trying.map(|(i, _)| demo::SCENES[i].name), &learned));
         }
         if held.era != era {
@@ -619,7 +764,7 @@ fn run() -> Result<(), String> {
         // The test's note buttons come first: the game and the strip do not see them.
         let mut seen = input;
         if let Some(test) = &mut test {
-            match chord.step(t, &mut seen.buttons) {
+            match chord.step(pressed_at, &mut seen.buttons) {
                 testing::Act::Start => {
                     let n = test.note(&format!("situation: {told_place}\nhand: {} {}\ngame: {status}\n\n{snap:?}", held.kind.name(), held.class));
                     #[cfg(windows)]
@@ -764,7 +909,7 @@ fn run() -> Result<(), String> {
             };
             if let Err(e) = result {
                 notes.say(&format!("The controller took no report ({e}). Looking for it again."));
-                (pad, sent, input) = (None, None, Input::default());
+                (pad, sent, raw, input) = (None, None, Input::default(), Input::default());
                 mapper.release();
             }
         }
@@ -890,7 +1035,7 @@ fn run() -> Result<(), String> {
             // It took the pad: a trigger still held as it goes is not for the game.
             mapper.let_go_first();
         }
-        let mut sent_out = mapper.step(t, if keyboard.open { &idle } else { &given }, now);
+        let mut sent_out = mapper.step(pressed_at, if keyboard.open { &idle } else { &given }, now);
         if std::mem::take(&mut mapper.ticked) {
             engine.tick(t);
         }
@@ -914,7 +1059,7 @@ fn run() -> Result<(), String> {
                     test.event("direct", &news.line);
                 }
                 if let Some(act) = news.instead {
-                    mapper.fall_back(t, act);
+                    mapper.fall_back(pressed_at, act);
                 }
                 let answers: serde_json::Map<String, serde_json::Value> = d.last.iter().map(|(k, v)| (sc_edge::direct::title(k).to_owned(), v.as_str().into())).collect();
                 publish_commands(&settings, answers);
@@ -990,10 +1135,26 @@ fn run() -> Result<(), String> {
         }
         // Its key goes out from the next turn on.
         if let Some(c) = &spoken.command {
-            mapper.say(t, &c.act, &c.game);
+            mapper.say(pressed_at, &c.act, &c.game);
+        }
+        // The AI helper: its pad button, its keys for typing, and what the settings window asks of it.
+        let helped = {
+            use sc_edge::voice::dictate::Writer;
+            let by: Option<&mut dyn Writer> = match (better.as_mut().filter(|b| !b.broken()), ears.as_mut()) {
+                (Some(b), _) => Some(b),
+                (None, Some(e)) => Some(e),
+                _ => None,
+            };
+            // Told only to an AI on this PC.
+            let tracked = game.as_ref().filter(|_| snap.is_some()).and_then(|(r, _)| r.contract.borrow().current().and_then(|c| c.details.clone()));
+            let tracked = tracked.map(|d| format!("contract \"{}\", next: {}", d.title, d.current_objective.as_ref().map_or("-", |o| o.text.as_str())));
+            helper.turn(t, mapper.asking(), &frames, by, tracked.as_deref())
+        };
+        if helped.answered {
+            engine.tick(t);
         }
         if let Some(p) = &mut pad {
-            p.listen(spoken.listen || heard.listen || test.as_ref().is_some_and(|test| test.recording()));
+            p.listen(helped.listen || spoken.listen || heard.listen || test.as_ref().is_some_and(|test| test.recording()));
         }
         sent_out.keys.extend(typed_keys);
         if t < leave_chat {
@@ -1014,6 +1175,16 @@ fn run() -> Result<(), String> {
             }
             #[cfg(not(windows))]
             test.pressed(input.buttons, &sent_out, |k| k.0.to_string());
+        }
+        // For the list beside a clip.
+        if clips.filming() {
+            #[cfg(windows)]
+            let word = sc_edge::win::key_name;
+            #[cfg(not(windows))]
+            let word = |k: (u16, bool)| k.0.to_string();
+            let new = if input.buttons == clip_was.0 { 0 } else { input.buttons };
+            clips.pressed(buttons::label(new), testing::sent(&clip_was.1, &sent_out, word));
+            clip_was = (input.buttons, sent_out.clone());
         }
         #[cfg(windows)]
         if let Some(out) = &mut out {
@@ -1112,6 +1283,16 @@ fn run() -> Result<(), String> {
             map::Context::Bag | map::Context::Mobi => seated.sitting() && !step.layer.on_foot(),
             _ => false,
         };
+        #[cfg(windows)]
+        let clip_down = clip_keys.each_ref().map(|k| !k.is_empty() && sc_edge::win::keys_down(k));
+        #[cfg(not(windows))]
+        let clip_down = clip_keys.each_ref().map(|_| false);
+        if clips.step(t, &settings, mapper.clipping(), clip_down, real.is_some() && !demo, &mut |s| notes.say(s)).tick {
+            engine.tick(t);
+        }
+        if overlay::unseen(clips.filming() && !settings.flag("clips.hud")) {
+            notes.say("Clips: Windows does not let the HUD be left out of the picture.");
+        }
         let facts = hud::Facts {
             torch: mapper.torch,
             laser: mapper.laser,
@@ -1142,7 +1323,7 @@ fn run() -> Result<(), String> {
             armistice: snap.as_ref().is_some_and(|s| s.armistice) && !engine.disbelieves(),
             group: ship.map(|s| s.group.to_lowercase()).filter(|g| !g.is_empty() && fonts.design != draw::Design::Strip),
             spool: ship.filter(|_| !step.layer.on_foot()).and_then(snapshot::Ship::on_the_way),
-            notice: notices.step(t, snap.as_ref().filter(|_| settings.flag("hud.notices")), held.helmet).map(|n| (if n.helmet { helmet_key } else { 0 }, n.text)),
+            notice: notices.step(t, snap.as_ref().filter(|_| settings.flag("hud.notices")), held.helmet).map(|n| (if n.helmet { helmet_key } else { 0 }, n.text)).filter(|_| clips.said(t).is_none()).or_else(|| clips.said(t).map(|s| (0, s.to_owned()))),
             drugged: snap.as_ref().is_some_and(|s| s.drugs >= 2),
             lamp: ship.and_then(|s| s.lamp),
             wall: engine.wall,
@@ -1220,8 +1401,8 @@ fn run() -> Result<(), String> {
             }
         }
         let accent = fonts.maker.map_or_else(|| fonts.look.accent(panel.accent), |m| m.colour());
-        panel.status = format!("{}   {pad_word}   {game_word}", mapper.touchpad_word());
-        if refused {
+        panel.status = format!("{}{}   {pad_word}   {game_word}", clips.mark(t).map_or_else(String::new, |m| format!("{m}   ")), mapper.touchpad_word());
+        if refused.is_some() {
             panel.status = "EDGE NOT HIDDEN: APP BUTTONS OFF".to_owned();
         }
         if demo {
@@ -1262,10 +1443,14 @@ fn run() -> Result<(), String> {
         // While the layout is edited every box is up, so that each can be placed.
         let sample = |name: &str| format!("{name}: drag to move, wheel to resize");
         let rev = test.as_ref().map_or(0, |t| t.chat_rev);
-        if told_chat != Some((rev, hidden || chat_hidden, editing)) {
-            told_chat = Some((rev, hidden || chat_hidden, editing));
+        let (helper_rev, answers) = helper.hud();
+        if told_chat != Some((rev, helper_rev, hidden || chat_hidden, editing)) {
+            told_chat = Some((rev, helper_rev, hidden || chat_hidden, editing));
             let said: &[(bool, String)] = test.as_ref().map_or(&[], |t| &t.chat);
-            let picture = if editing && said.is_empty() {
+            let picture = if !answers.is_empty() && !(hidden || chat_hidden) {
+                // The helper's talk is the newer one while it has something fresh.
+                Some(draw::chat_with(&fonts, &answers, "AI", window_scale))
+            } else if editing && said.is_empty() {
                 Some(draw::chat(&fonts, &[(false, sample("chat"))], window_scale))
             } else {
                 (!said.is_empty() && !(hidden || chat_hidden) || editing).then(|| draw::chat(&fonts, said, window_scale))
@@ -1375,14 +1560,33 @@ fn run() -> Result<(), String> {
         let _ = p.write(None);
     }
     seen_things.write();
-    let _ = std::fs::remove_file(dir.join("settings-address.txt"));
+    clips.end();
+    if fetching.iter().any(|f| f.way().end.is_none()) {
+        fetch::stop();
+    }
+    let _ = std::fs::remove_file(home.address());
     #[cfg(windows)]
     tray::remove();
     // Keys let go and the virtual pad gone before Windows may end the program.
     #[cfg(windows)]
     drop(out);
     STOPPED.store(true, SeqCst);
-    Ok(())
+    Ok(end)
+}
+
+fn the_log(c: &config::Config) -> Option<PathBuf> {
+    if c.game_log == "auto" { gamelog::find() } else { Some(PathBuf::from(&c.game_log)) }
+}
+
+/// A test's folder, with the game's D-BOX feed written into it as well: about 6 MB a minute.
+fn new_test(home: &Home, game_log: Option<PathBuf>, feed: &Option<dbox::server::Recorder>, notes: &Notes) -> Result<testing::Session, String> {
+    home.thin_feeds();
+    let session = testing::Session::new(&home.tests(), game_log)?;
+    if let Some(feed) = feed {
+        feed.record(Some(&session.dir.join("dbox.jsonl")));
+    }
+    notes.say(&format!("Test mode: everything is written to {}", session.dir.display()));
+    Ok(session)
 }
 
 fn publish(to: &Shown, picture: Option<draw::Picture>) {
@@ -1522,6 +1726,10 @@ fn voice_from(s: &Settings, commands: &[String]) -> sc_edge::voice::Options {
     o
 }
 
+fn reach_now(s: &Settings) -> Reach {
+    Reach::named(&s.text("general.reach"))
+}
+
 /// The "Aim and fly" page's values.
 fn play_from(s: &Settings) -> map::Play {
     map::Play {
@@ -1555,19 +1763,16 @@ fn layer_colour(m: &Mapper, look: &Look) -> Option<[u8; 3]> {
     })
 }
 
-/// The buttons' table, written out at first start so that it can be changed; yours in sc-user go before it.
+/// The buttons' table: the one inside, or one of your own beside the program; your changes in sc-user go before it.
 fn load_controls(dir: &std::path::Path, user: &std::path::Path) -> Result<Controls0, String> {
-    let file = dir.join("sc-controls.toml");
-    if !file.exists() {
-        std::fs::write(&file, map::OWN).map_err(|e| format!("{} cannot be written: {e}", file.display()))?;
-    }
+    let table = dir.join("sc-controls.toml");
     let mut binds = Vec::new();
     let (mut waits, mut feel) = (map::Timing::default(), map::Tuning::default());
-    for (file, needed) in [(user.join("my-controls.toml"), false), (file, true)] {
+    for (file, needed) in [(user.join("my-controls.toml"), false), (table, true)] {
         let text = match std::fs::read_to_string(&file) {
             Ok(t) => t,
             Err(_) if !needed => continue,
-            Err(e) => return Err(format!("{}: {e}", file.display())),
+            Err(_) => map::OWN.to_owned(),
         };
         let bad = |e| format!("{}: {e}", file.display());
         binds.extend(map::read(&text).map_err(bad)?);
@@ -1634,7 +1839,7 @@ struct Hidden {
 
 #[cfg(windows)]
 impl Controls {
-    fn start(c: &config::Config, dir: &std::path::Path, user: &std::path::Path, notes: &Notes) -> Result<Self, String> {
+    fn start(c: &config::Config, home: &Home, notes: &Notes) -> Result<Self, String> {
         let mut hidden = None;
         if c.hide_pad {
             // Before the virtual pad appears, so that the only Sony pad seen is the real one.
@@ -1643,18 +1848,18 @@ impl Controls {
                 return Err("no DualSense found: connect the Edge first, then start the app".into());
             }
             // Those from before too, so that the same Edge is hidden already when it comes back over cable or by air.
-            let file = user.join("known-pads.txt");
+            let file = home.user.join("known-pads.txt");
             let pads = sc_edge::pad::known(&format!("{}\n{}", here.join("\n"), std::fs::read_to_string(&file).unwrap_or_default()));
-            let by = sc_edge::win::Hider::hide(&pads, &dir.join("hidden-pad.txt")).map_err(|e| format!("the Edge could not be hidden: {e}"))?;
-            check_hidden(dir).map_err(|e| format!("{e} (devices: {})", here.join(", ")))?;
+            let by = sc_edge::win::Hider::hide(&pads, &home.hidden()).map_err(|e| format!("the Edge could not be hidden: {e}"))?;
+            let checked = check_hidden(&home.user).map_err(|e| format!("{e} (devices: {})", here.join(", ")))?;
             let _ = std::fs::write(&file, pads.join("\n"));
-            notes.say("Checked: other programs cannot open the real Edge while this runs.");
+            notes.say(&format!("Checked: {checked}."));
             hidden = Some(Hidden { by, pads, file, looked: Instant::now() });
-            let running = running_programs();
-            if running.contains("starcitizen.exe") {
+            let running = desk::programs();
+            if running.iter().any(|p| p == "starcitizen.exe") {
                 notes.say("WARNING: Star Citizen was already running, so it may still hold the real Edge. Close the game and start it again.");
             }
-            if running.contains("steam.exe") {
+            if running.iter().any(|p| p == "steam.exe") {
                 notes.say("Note: Steam is running. If presses still count twice, close it (Steam Input may hold the Edge).");
             }
         }
@@ -1710,8 +1915,9 @@ impl Drop for Controls {
 
 /// Proof that hiding works: a copy of this program, which is not on HidHide's list, tries to open the pad.
 #[cfg(windows)]
-fn check_hidden(dir: &std::path::Path) -> Result<(), String> {
-    let copy = dir.join("sc-edge-probe.exe");
+fn check_hidden(user: &std::path::Path) -> Result<&'static str, String> {
+    let copy = user.join("parts").join("sc-edge-probe.exe");
+    let _ = std::fs::create_dir_all(user.join("parts"));
     let own = std::env::current_exe().map_err(|e| e.to_string())?;
     std::fs::copy(own, &copy).map_err(|e| format!("it could not be checked that the Edge is hidden: {e}"))?;
     // A moment for HidHide to take the change.
@@ -1719,16 +1925,11 @@ fn check_hidden(dir: &std::path::Path) -> Result<(), String> {
     let status = std::process::Command::new(&copy).arg("--probe").status();
     let _ = std::fs::remove_file(&copy);
     match status.map_err(|e| format!("it could not be checked that the Edge is hidden: {e}"))?.code() {
-        Some(0) => Ok(()),
+        Some(0) => Ok("other programs do not see the real Edge while this runs"),
+        Some(12) => Ok("other programs cannot open the real Edge while this runs, though they see its name"),
         Some(10) => Err("the Edge is NOT hidden: another program can still open it".into()),
         _ => Err("it could not be checked that the Edge is hidden".into()),
     }
-}
-
-#[cfg(windows)]
-fn running_programs() -> String {
-    let list = std::process::Command::new("tasklist").output();
-    list.map(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase()).unwrap_or_default()
 }
 
 /// Follows Game.log for the item in hand.
@@ -1769,8 +1970,8 @@ impl Pads {
     fn new() -> Result<Self, String> {
         sc_edge::pad::real::Finder::new().map(Pads)
     }
-    fn find(&mut self) -> Option<Box<dyn Pad>> {
-        self.0.find().map(|p| Box::new(p) as Box<dyn Pad>)
+    fn find(&mut self, reach: Reach, say: impl Fn(&str)) -> Option<Box<dyn Pad>> {
+        self.0.find(reach, say).map(|p| Box::new(p) as Box<dyn Pad>)
     }
 }
 
@@ -1782,27 +1983,18 @@ impl Pads {
     fn new() -> Result<Self, String> {
         Ok(Pads)
     }
-    fn find(&mut self) -> Option<Box<dyn Pad>> {
+    fn find(&mut self, _: Reach, _: impl Fn(&str)) -> Option<Box<dyn Pad>> {
         None
     }
 }
 
-#[cfg(windows)]
-fn on_close() {
-    use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
-    /// Windows ends the program when this returns: first the pad is let go.
-    unsafe extern "system" fn closing(_: u32) -> i32 {
-        STOP.store(true, SeqCst);
-        for _ in 0..200 {
-            if STOPPED.load(SeqCst) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
+/// Windows signs you out or shuts down: first the pad is let go.
+fn closing() {
+    STOP.store(true, SeqCst);
+    for _ in 0..200 {
+        if STOPPED.load(SeqCst) {
+            break;
         }
-        1
+        std::thread::sleep(Duration::from_millis(10));
     }
-    // SAFETY: a plain function that stays.
-    unsafe { SetConsoleCtrlHandler(Some(closing), 1) };
 }
-#[cfg(not(windows))]
-fn on_close() {}

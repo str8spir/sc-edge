@@ -302,6 +302,7 @@ function tabs() {
   for (const b of box.querySelectorAll("button")) {
     const on = b.dataset.id === current;
     b.classList.toggle("on", on);
+    if (on && b.getAttribute("aria-current") !== "page") b.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   }
   slide();
@@ -345,7 +346,7 @@ async function load(force) {
   // Only new pages or rows draw the page again; everything else brings itself up to date.
   const seen = JSON.stringify([state.pages, ...Object.entries(state.status).map(([id, s]) => state.pages.find((p) => p.id === id)?.table.map((t) => s[t.rows]))]);
   const other = await dress();
-  const busy = document.activeElement?.matches?.("input[type=text], input[type=range], input[type=color], select");
+  const busy = document.activeElement?.matches?.("input[type=text], input[type=password], textarea, input[type=range], input[type=color], select");
   if (force || other || (seen !== shape && !busy)) { shape = seen; await draw(); }
   else for (const fn of watching) fn();
 }

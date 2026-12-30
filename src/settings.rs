@@ -1,6 +1,6 @@
 //! Settings shared by every part, and the pages that show them. See parts/CONTRACT.md.
 //!
-//! A part ships `pages/<id>.toml` (its settings and their defaults). What you change is saved in
+//! A part ships `pages/<id>.toml` (its settings and their defaults), which goes into the program. What you change is saved in
 //! `sc-user/settings/<id>.toml`, and nothing else is.
 
 use serde::{Deserialize, Serialize};
@@ -150,17 +150,12 @@ impl Settings {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Reads every page in `pages` and the saved values in `saved`. A broken page is told and left out.
-    pub fn open(pages: &Path, saved: &Path, mut say: impl FnMut(String)) -> Self {
+    /// Reads the pages, each with the name of its file, and the saved values in `saved`. A broken page is told and
+    /// left out.
+    pub fn open(pages: &[(String, String)], saved: &Path, mut say: impl FnMut(String)) -> Self {
         let mut all = Vec::new();
-        let mut files: Vec<PathBuf> = std::fs::read_dir(pages).into_iter().flatten().flatten().map(|e| e.path()).collect();
-        // "haptics" before "haptics-feel": the plain file names the page.
-        files.sort_by_key(|p| p.file_stem().map(|n| n.to_owned()));
-        for path in files {
-            if path.extension().is_none_or(|e| e != "toml") {
-                continue;
-            }
-            let read = std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| toml::from_str::<Page>(t.trim_start_matches('\u{feff}')).map_err(|e| e.to_string()));
+        for (name, text) in pages {
+            let read = toml::from_str::<Page>(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string());
             match read {
                 // Two files with one id make one page, so that each part can bring its own.
                 Ok(p) if plain(&p.id) => match all.iter_mut().find(|a: &&mut Page| a.id == p.id) {
@@ -173,8 +168,8 @@ impl Settings {
                     }
                     None => all.push(p),
                 },
-                Ok(_) => say(format!("{}: the page has no usable id", path.display())),
-                Err(e) => say(format!("{}: {e}", path.display())),
+                Ok(_) => say(format!("{name}.toml: the page has no usable id")),
+                Err(e) => say(format!("{name}.toml: {e}")),
             }
         }
         all.sort_by(|a, b| (a.order, &a.id).cmp(&(b.order, &b.id)));
@@ -397,9 +392,8 @@ max = 200
     fn only_changes_are_saved_and_they_come_back() {
         let dir = std::env::temp_dir().join(format!("sc-settings-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("pages")).unwrap();
-        std::fs::write(dir.join("pages/haptics.toml"), PAGE).unwrap();
-        let open = || Settings::open(&dir.join("pages"), &dir.join("saved"), |e| panic!("{e}"));
+        let pages = [("haptics".to_owned(), PAGE.to_owned())];
+        let open = || Settings::open(&pages, &dir.join("saved"), |e| panic!("{e}"));
         let s = open();
         assert_eq!(s.number("haptics.triggers"), 100.0);
         s.set_base("triggers", 80i64);

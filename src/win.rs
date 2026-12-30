@@ -112,17 +112,24 @@ fn image(process: HANDLE, native: bool) -> Option<String> {
     (ok != 0).then(|| String::from_utf16_lossy(&name[..len as usize]))
 }
 
-/// Are all of these keys down now, whatever window is in front?
-/// False when another SC Edge holds the name already. The handle is kept until the program ends.
+/// False when another SC Edge runs already. The name is held until the program ends.
 pub fn only_one() -> bool {
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
     use windows_sys::Win32::System::Threading::CreateMutexW;
-    let name: Vec<u16> = "Local\\SCEdgeRunning\0".encode_utf16().collect();
-    // SAFETY: a null-ended name that outlives the call.
-    let handle = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
-    handle.is_null() || unsafe { GetLastError() } != ERROR_ALREADY_EXISTS
+    let name = wide("Local\\SCEdgeRunning");
+    // SAFETY: a null-ended name that outlives the call. A handle to another copy's name is given back at once, so
+    // that the name ends with that copy.
+    unsafe {
+        let handle = CreateMutexW(null(), 0, name.as_ptr());
+        let taken = !handle.is_null() && GetLastError() == ERROR_ALREADY_EXISTS;
+        if taken {
+            CloseHandle(handle);
+        }
+        !taken
+    }
 }
 
+/// Are all of these keys down now, whatever window is in front?
 pub fn keys_down(keys: &[u16]) -> bool {
     // SAFETY: a plain question to Windows.
     !keys.is_empty() && keys.iter().all(|&k| unsafe { GetAsyncKeyState(i32::from(k)) } < 0)
@@ -392,6 +399,12 @@ impl Still {
         let info = Self::info(w, h);
         // SAFETY: the buffer is as large as told.
         unsafe { StretchDIBits(onto, 0, 0, w, h, 0, 0, w, h, self.bgrx.as_ptr().cast(), &info, DIB_RGB_COLORS, SRCCOPY) };
+    }
+
+    /// For the AI helper.
+    pub fn shot(&self) -> crate::helper::Shot {
+        let rgb = self.bgrx.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
+        crate::helper::Shot { w: self.w, h: self.h, rgb }
     }
 
     /// Saved as a PNG in the background.

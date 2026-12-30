@@ -250,7 +250,7 @@ mod typing {
         assert!(long.iter().filter(|h| h.listen).count() < 3_100);
         let mut d = Dictate::default();
         d.step(0.0, true, true, &[], None);
-        assert!(d.line().contains("Get dictation files.cmd"));
+        assert!(d.line().contains("Start page"));
     }
 
     #[test]

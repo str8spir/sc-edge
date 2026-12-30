@@ -10,7 +10,8 @@ async fn a_game_that_posts_a_shot_is_heard() {
     let key = include_bytes!("dbox/test.key").to_vec();
     let (say, heard) = std::sync::mpsc::channel();
     let record = std::env::temp_dir().join(format!("sc-edge-dbox-{}.jsonl", std::process::id()));
-    let at = server::start(0, (cert.clone(), key), Some(&record), say).unwrap();
+    let (at, feed) = server::start(0, (cert.clone(), key), say).unwrap();
+    feed.record(Some(&record));
     let tls = ClientTlsConfig::new().ca_certificate(Certificate::from_pem(cert)).domain_name("LiveMotionComm");
     let channel = Channel::from_shared(format!("https://{at}")).unwrap().tls_config(tls).unwrap().connect().await.unwrap();
     let mut client = proto::live_motion_client::LiveMotionClient::new(channel);

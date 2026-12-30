@@ -1,6 +1,7 @@
 id = "voice"
 title = "Voice"
 order = 50
+custom = "files.js"
 
 [[section]]
 title = "Proximity chat"
@@ -108,7 +109,7 @@ help = "In a text box with the pad keyboard up (Mute + D-pad up for chat, L1 hel
 key = "dictate"
 type = "toggle"
 label = "Hold R1 on the keyboard to talk"
-help = "Run \"Get dictation files.cmd\" once (about 680 MB). Until then the command recogniser does it, with more mistakes."
+help = "Its files are fetched once with the button below (680 MB). Until then the command recogniser does it, with more mistakes."
 default = true
 
 [[section.control]]

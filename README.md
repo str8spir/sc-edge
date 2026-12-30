@@ -15,9 +15,9 @@
 
 **[Watch the full video (about 3 minutes, no sound)](docs/video/sc-edge-montage.mp4)** (made before 0.27.3)
 
-**New in 0.27.4, not yet tried on Windows or in the game:** nine HUD designs, a HUD you can take apart, red alert, a ship start-up check, check lists, landing by feel and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
+**New in 0.28.0, not yet tried on real hardware:** one single program with a Start and a Logs page, start with Windows, a clip recorder, an AI helper and a new way of reading the controller. Since 0.27.3 also: nine HUD designs, a HUD you can take apart, red alert, check lists and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
 
-[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0274) · [Build](#build)
+[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0280) · [Build](#build)
 
 ## The story
 
@@ -160,6 +160,23 @@ One person plays with it on one PC. **(new)** marks what has not been tried in t
 
 - **(new)** The HUD as a SteamVR overlay, or through OpenKneeboard for other headset runtimes.
 
+### One program (new)
+
+- Everything is inside `sc-edge.exe`. Your settings, logs and voice files live in one folder, `sc-user`, and carry over to new versions.
+- A **Start page** says what works and what is missing: controller, buttons, game data, D-BOX. The passphrase, voice downloads, feel test and test mode are buttons there.
+- **Start with Windows:** it waits by the clock and wakes when Star Citizen starts.
+- A **Logs page**, with one button that packs a report without your passphrase, keys or names.
+
+### Clips (new, not proven yet)
+
+- Mute + D-pad right: tap to save the last 30 seconds, hold to start and end a recording. Ctrl+Alt+S and Ctrl+Alt+R do the same.
+- The last 30 seconds are only kept ready after you switch that on. Clips land in your Videos folder with a list of your presses, and can leave the HUD out.
+
+### AI helper (new, not proven yet)
+
+- A chat with the AI of your choice (Claude, ChatGPT, Gemini or one on your own PC), with your own key.
+- In the game, Mute + D-pad left asks about what is on the screen; hold it to say your question.
+
 ### Make it yours
 
 - A settings window from the tray icon: a button editor, a HUD designer, "My changes", and test buttons for the feels.
@@ -220,70 +237,13 @@ cargo test
 cargo build --release
 ```
 
-Then copy the `ui` and `pages` folders beside `sc-edge.exe`. For the headset HUD through SteamVR, also put
-Valve's [`openvr_api.dll`](https://github.com/ValveSoftware/openvr/tree/master/bin/win64) there.
-
-For voice, copy the `.cmd` files from `package` there and run them once. `Get voice files.cmd` downloads the
-Vosk recogniser and a small English model (about 55 MB, Apache 2.0). `Get dictation files.cmd`, for typing by
-voice, downloads NVIDIA's Parakeet model (CC BY 4.0) and sherpa-onnx (about 680 MB).
+The result is one file, `sc-edge.exe`. For the headset HUD through SteamVR, put Valve's
+[`openvr_api.dll`](https://github.com/ValveSoftware/openvr/tree/master/bin/win64) into `package` before you build, or beside the program.
+The voice files are downloaded when you press their button in the settings: Vosk with a small English model
+(about 55 MB, Apache 2.0) and, for typing by voice, NVIDIA's Parakeet (CC BY 4.0) with sherpa-onnx (about 680 MB).
 
 Cross-building from Linux: add `--target x86_64-pc-windows-gnu` (needs `mingw-w64`).
 `cargo run --example preview <existing folder>` draws the HUD pictures without the game.
-
-## How to use it (version 0.27.4)
-
-### Before the first start
-
-- Install [HidHide](https://github.com/nefarius/HidHide) and [ViGEmBus](https://github.com/nefarius/ViGEmBus), and close HidHide's settings window.
-- In the game: Options > Comms, FOIP, VR & Head Tracking. Turn **Game Telemetry** on and copy the passphrase. Turn **Game Telemetry Actions** on too if you want commands by name.
-- Run the game in a window or borderless, or the HUD will not show.
-
-### Close other controller tools first
-
-Close **reWASD, DSX** and anything like them, and Steam too if presses count twice (Steam Input can hold the Edge).
-
-Why: SC Edge reads the real Edge, hides it, and gives the game a virtual Xbox pad instead. Another tool that reads the Edge passes your presses on a second time, so one press does two things, or does something from that tool's layout. It can also overwrite the triggers, rumble and light bar. HidHide keeps the real pad from programs that open it later, but whatever already holds it may go on seeing it. That is also why the order below matters.
-
-### Starting, in this order
-
-1. Connect the DualSense Edge.
-2. Start `sc-edge.exe`. The first time, paste the telemetry passphrase when asked.
-3. **Wait for the OK** in its window: `Checked: other programs cannot open the real Edge while this runs.` and then `Virtual Xbox pad ready. Start the game now if it is not running yet.`
-4. **Only then start Star Citizen.** If the game was already open, close it and start it again, because it may still hold the real Edge.
-
-If the window says the Edge is NOT hidden, the app stops instead of sending double input. Close the other tools, reconnect the pad and start again.
-Once you are in the game, the HUD should read that game data is coming in.
-
-To stop, close the app's window or pick Quit from the diamond icon by the clock. The real Edge comes back.
-If it stays hidden after a crash, run `sc-edge.exe --restore`.
-
-### Shortcuts
-
-| Do this | What happens |
-|---|---|
-| Ctrl+Alt+H on the keyboard, or L3 + R3 together | Hide or show the HUD |
-| Mute + touchpad | App menu: HUD design and amount, size and place, trigger and rumble strength, tilt to aim, hide HUD, reset buttons |
-| R1 + touchpad (in a ship) | Ship setup menu |
-| Rest a finger on the touchpad | A quiet HUD shows its words again |
-| Hold Create + Options for a second | Switch SC Edge's layers off (plain gamepad) and on again |
-| L1 or R1 with both back paddles | Start the layers afresh if the HUD and the game get out of step (in a vehicle use R1) |
-| Both back paddles | Close the open panel |
-| Diamond icon by the clock | Settings, hide or show the HUD, move the HUD boxes, quit |
-
-In the menus the D-pad chooses, Cross uses and Circle closes.
-
-### Testing functions
-
-**This is still a testing build**, and some of its testing tools are part of it. Start them from a command prompt in the app's folder:
-
-| Command or button | What it does |
-|---|---|
-| `sc-edge.exe --demo` | Plays the feels without the game. The D-pad moves between them |
-| `sc-edge.exe --test` | Test mode: records what you pressed and what went to the game, in `test\` beside the app |
-| Mute + Cross, held (test mode) | A short hold saves a screenshot; hold longer to record a voice note with it |
-| `sc-edge.exe --restore` | Shows the real Edge again after a crash |
-
-The settings window also has test buttons for the feels, commands and popups. Test mode saves pictures of your screen and your voice, so look through the folder before you share any of it.
 
 ## Optional: D-BOX game data
 
@@ -291,26 +251,28 @@ Read [DISCLAIMER.md](DISCLAIMER.md) first. D-BOX's `dbxLive64.dll` is not part o
 
 The connector setup is not scripted here. The tools in [poxin13/sc-shaker](https://github.com/poxin13/sc-shaker)
 or [m1ndgames/sc-api](https://github.com/m1ndgames/sc-api) make a certificate and point the connector at port 51666.
-Then copy their `livemotion.crt` and `livemotion.key` into a folder `sc-user\dbox` beside the app's folder.
+Then copy their `livemotion.crt` and `livemotion.key` into the folder `sc-user\dbox`.
 This path has not been tried from a clean PC. To undo, use the restore command of the tool you used.
 To switch only this app's part off, set `dbox = false`.
 
 ## Your data
 
-- The app talks to the game on your own PC and sends nothing to the internet. Its settings window and
-  OpenKneeboard page are served to this PC only.
+- **Nothing goes to the internet unless you ask for it.** If you use the AI helper, your words, the last few questions and answers,
+  and a picture of your screen if you asked with one, go to the AI you picked, on your own account. The game's telemetry is only
+  given to an AI that runs on your PC.
+- Your API keys are encrypted by Windows for your own account. The settings window and OpenKneeboard page are served to this PC only.
 - Voice is recognised on your PC. Proximity chat passes the pad's microphone to the game while you use it.
-  Only the two "Get ... files" scripts download anything.
-- Your telemetry passphrase is kept in `sc-edge.toml`. Do not share that file.
-- `sc-edge.log` and, with D-BOX on, `dbox-*.jsonl` record what happened in play. They stay on your PC until you delete them.
-- `--test` mode also saves screenshots, button presses and voice notes from the controller's microphone in `test\`.
+- Clips stay on your PC. They record everything the PC plays, voice chat too, so ask your friends before you share one.
+- Your telemetry passphrase is kept in `sc-user\sc-edge.toml`. Do not share that file.
+- Logs and, with D-BOX on, recordings of its feed stay on your PC.
+- Test mode also saves screenshots, button presses and voice notes from the controller's microphone.
 
 Support and privacy questions: open an issue on this repository.
 
 ## Credits and licence
 
 Free, for non-commercial use only, under [PolyForm Noncommercial 1.0.0](LICENSE.md).
-The `sdk/` folder is RSI's Star Citizen SDK under its own [terms](sdk/LICENSE). See [NOTICE.md](NOTICE.md).
+The `sdk/` folder is RSI's Star Citizen SDK under its own [terms](sdk/LICENSE). See [NOTICE.md](NOTICE.md), and [LICENCES.txt](LICENCES.txt) for everything inside the program.
 
 Game screenshots and game art in the pictures and video belong to Cloud Imperium Games and are not covered by
 this project's licence. Much of this code was written with AI help (Claude). Review it before you trust it.

@@ -26,7 +26,7 @@ impl Rig {
         while left > 0.0 {
             self.t += 0.008;
             left -= 0.008;
-            let out = self.m.step(self.t, &Input { pull: self.pull, buttons: self.held, sticks: self.sticks, touch: None, motion: None }, self.place.clone());
+            let out = self.m.step(self.t, &Input { pull: self.pull, buttons: self.held, sticks: self.sticks, touch: None, motion: None, clock: None }, self.place.clone());
             all.pad.buttons |= out.pad.buttons;
             all.mouse |= out.mouse;
             all.wheel += out.wheel;

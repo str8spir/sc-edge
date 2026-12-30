@@ -3,13 +3,30 @@ title = "General"
 order = 100
 
 [[section]]
+title = "Starting"
+
+[[section.control]]
+key = "startup"
+type = "toggle"
+label = "Start with Windows"
+help = "It waits by the clock and leaves the controller alone until Star Citizen starts; when the game ends, it goes back to waiting."
+default = false
+
+[[section.control]]
+key = "open_window"
+type = "toggle"
+label = "Open this window at each start"
+help = "Only when you start the app yourself. The icon by the clock always opens it."
+default = true
+
+[[section]]
 title = "This window"
 
 [[section.control]]
 key = "theme"
 type = "choice"
 label = "Ship maker"
-help = "Colour, corners and glow of this window. Also at the top right."
+help = "Colour, corners and glow of this window."
 options = ["Plain", "Drake", "Anvil", "Origin", "Aegis", "RSI"]
 default = "Plain"
 
@@ -66,6 +83,29 @@ label = "Hide the real Edge from the game"
 default = true
 base = "hide_pad"
 restart = true
+
+[[section]]
+title = "Reading the controller"
+help = "Mostly for Bluetooth. If one press ever counts twice, look here first."
+
+[[section.control]]
+key = "reach"
+type = "choice"
+label = "How it is read"
+help = "Alone: no other program can open the controller while SC Edge runs, not even one HidHide lets through. Shared: others can. As before: the way until version 0.27. Applies when the controller connects or the app starts again."
+options = ["alone", "shared", "as-before"]
+default = "alone"
+
+[[section.control]]
+key = "bounce"
+type = "slider"
+label = "Two presses are one when faster than"
+help = "A thumb takes over 60 ms. 0 turns this off."
+default = 15
+min = 0
+max = 60
+step = 5
+unit = "ms"
 
 [[section]]
 title = "Game data"

@@ -1,0 +1,75 @@
+id = "clips"
+title = "Clips"
+order = 55
+custom = "clips.js"
+
+[[section]]
+title = "The last 30 seconds"
+help = "In the game: tap Mute + D-pad right to save them, or hold it to start and end a recording."
+
+[[section.control]]
+key = "keep"
+type = "toggle"
+label = "Keep them ready"
+help = "Films all the time the game runs, with the graphics card's own video encoder, and throws away what you do not save."
+default = false
+
+[[section]]
+title = "The picture"
+
+[[section.control]]
+key = "size"
+type = "choice"
+label = "Height at most"
+options = ["1080p", "1440p", "as-the-screen"]
+default = "1440p"
+
+[[section.control]]
+key = "speed"
+type = "choice"
+label = "Pictures a second"
+options = ["30", "60"]
+default = "60"
+
+[[section.control]]
+key = "hud"
+type = "toggle"
+label = "The HUD is in the picture"
+help = "Off: you still see it, the clip does not. Needs Windows 10 of 2020 or newer."
+default = true
+
+[[section]]
+title = "The rest"
+
+[[section.control]]
+key = "sound"
+type = "toggle"
+label = "Sound"
+help = "All that this PC plays, voice chat too. Your microphone is not recorded."
+default = true
+
+[[section.control]]
+key = "presses"
+type = "toggle"
+label = "Write my button presses beside it"
+help = "A text file with the clip's name: when you pressed what, and what the game got. For finding out what went wrong."
+default = true
+
+[[section.control]]
+key = "folder"
+type = "text"
+label = "Folder"
+help = "Empty: SC Edge in your Videos. Applies at the next start."
+default = ""
+
+[[section.control]]
+key = "key_record"
+type = "text"
+label = "Keys to start and end a recording"
+default = "ctrl+alt+r"
+
+[[section.control]]
+key = "key_save"
+type = "text"
+label = "Keys to save the last 30 seconds"
+default = "ctrl+alt+s"

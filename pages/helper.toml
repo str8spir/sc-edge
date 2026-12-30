@@ -1,0 +1,109 @@
+id = "helper"
+title = "AI helper"
+order = 35
+custom = "helper.js"
+
+[[section]]
+title = "Which AI"
+help = "A question sends your words and, if asked for, a picture of your screen to the AI you pick here, and only when you press for it. Claude, ChatGPT and Gemini need an API key of your own, which they bill apart from any chat subscription. Ollama and LM Studio run on this PC and nothing leaves it; load a model that can see pictures. The picture is your whole game screen, so names and chat on it go too."
+
+[[section.control]]
+key = "ai"
+type = "choice"
+label = "AI"
+options = ["off", "claude", "chat-gpt", "gemini", "ollama", "lm-studio", "other"]
+default = "off"
+
+[[section.control]]
+key = "web"
+type = "toggle"
+label = "It may look things up on the web"
+help = "Claude, ChatGPT and Gemini only. Better advice on contracts; a search can cost a little extra."
+default = true
+
+[[section]]
+title = "Asking from the game"
+help = "Mute + D-pad left: tap to ask the usual question about the screen, or hold and say your own (this uses the typing-by-voice files). With the game in front, the keys below freeze the picture and let you type."
+
+[[section.control]]
+key = "question"
+type = "text"
+label = "The usual question"
+default = "Look at my screen. What should I do next? If a contract or objective is shown, tell me how to go about it."
+
+[[section.control]]
+key = "keys"
+type = "text"
+label = "Keys to type a question"
+help = "Like ctrl+alt+a."
+default = "ctrl+alt+a"
+
+[[section.control]]
+key = "stays"
+type = "slider"
+label = "How long an answer stays in the game"
+default = 45
+min = 10
+max = 180
+step = 5
+unit = "s"
+
+[[section]]
+title = "Models and addresses"
+help = "Change a model when a newer one comes out. A local AI with no model named uses the first it has."
+
+[[section.control]]
+key = "model_claude"
+type = "text"
+label = "Claude model"
+default = "claude-opus-5-6"
+
+[[section.control]]
+key = "model_chat_gpt"
+type = "text"
+label = "ChatGPT model"
+default = "gpt-6.2-sol"
+
+[[section.control]]
+key = "model_gemini"
+type = "text"
+label = "Gemini model"
+default = "gemini-3.8-flash"
+
+[[section.control]]
+key = "model_ollama"
+type = "text"
+label = "Ollama model"
+default = ""
+
+[[section.control]]
+key = "url_ollama"
+type = "text"
+label = "Ollama address"
+default = "http://127.0.0.1:11434"
+
+[[section.control]]
+key = "model_lm_studio"
+type = "text"
+label = "LM Studio model"
+default = ""
+
+[[section.control]]
+key = "url_lm_studio"
+type = "text"
+label = "LM Studio address"
+default = "http://127.0.0.1:1234/v1"
+
+[[section.control]]
+key = "model_other"
+type = "text"
+label = "Other AI: model"
+help = "Anything that talks like OpenAI's chat completions."
+default = ""
+
+[[section.control]]
+key = "url_other"
+type = "text"
+label = "Other AI: address"
+help = "Up to and without /chat/completions. Its key and your pictures go here."
+default = ""

@@ -1,5 +1,5 @@
 //! The recogniser for free typing: NVIDIA's Parakeet model (CC BY 4.0) run by sherpa-onnx (Apache 2.0), both
-//! fetched by "Get dictation files.cmd" into sc-user\voice\dictation. It runs on this PC's processor, on a
+//! fetched by src/fetch.rs into sc-user\voice\dictation. It runs on this PC's processor, on a
 //! thread of its own, is read in when you first speak and let go of again after a while without a word.
 //! In a test here it got 2 words in 100 wrong where the small command model got 14 wrong.
 

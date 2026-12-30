@@ -32,7 +32,7 @@ const APP_BACKGROUND: i32 = 3;
 const QUIT: u32 = 700;
 
 unsafe fn load() -> Option<Api> {
-    let here = std::env::current_exe().ok()?.with_file_name("openvr_api.dll");
+    let here = crate::home::openvr(&crate::home::Home::find())?;
     let name: Vec<u16> = here.to_string_lossy().encode_utf16().chain(Some(0)).collect();
     let dll = LoadLibraryW(name.as_ptr());
     if dll.is_null() {
@@ -150,8 +150,8 @@ pub fn run(headset: Headset, say: &dyn Fn(&str)) {
     // SAFETY: the library's own functions, called on this one thread as openvr_capi.h declares them.
     unsafe {
         let Some(api) = load() else {
-            headset.lock().steamvr_state = "openvr_api.dll is missing beside the app".into();
-            say("Headset: openvr_api.dll is not beside the app, so no HUD through SteamVR.");
+            headset.lock().steamvr_state = "openvr_api.dll could not be put into your SC Edge folder".into();
+            say("Headset: openvr_api.dll could not be loaded, so no HUD through SteamVR.");
             return;
         };
         let mut last = String::new();

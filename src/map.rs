@@ -147,6 +147,10 @@ pub enum Act {
     Direct(String, Box<Act>),
     /// Only the app: it listens for a voice command as long as this is down.
     Voice,
+    /// Only the app: the AI helper is asked about the screen.
+    Helper,
+    /// Only the app: a clip is saved, or a recording started or ended.
+    Clip,
     Nothing,
 }
 
@@ -155,6 +159,8 @@ fn act(text: &str) -> Option<Act> {
     Some(match kind {
         "none" => Act::Nothing,
         "voice" => Act::Voice,
+        "helper" => Act::Helper,
+        "clip" => Act::Clip,
         "mark" if what == "torch" => Act::Mark,
         "mark" if what == "laser" => Act::MarkLaser,
         "holster" if what.is_empty() => Act::Holster,
@@ -1139,6 +1145,16 @@ impl Mapper {
         self.state.iter().any(|s| matches!(s, State::On(Act::Voice)))
     }
 
+    /// The clip button is down.
+    pub fn clipping(&self) -> bool {
+        self.state.iter().any(|s| matches!(s, State::On(Act::Clip)))
+    }
+
+    /// The AI helper's button is down.
+    pub fn asking(&self) -> bool {
+        self.state.iter().any(|s| matches!(s, State::On(Act::Helper)))
+    }
+
     /// Whether a button whose row is for this game action is being held now.
     pub fn holding(&self, game: &str) -> bool {
         self.state.iter().filter_map(|s| if let State::On(a) = s { Some(a) } else { None }).any(|a| self.binds.iter().any(|b| b.game == game && b.act == *a && b.act != Act::Nothing))
@@ -1742,7 +1758,7 @@ impl Mapper {
         let s = self.slots(i, held);
         // Just after a layer opened or closed, a press is taken for a slip; reaching for a layer is not one, and
         // Mute with R1 in one go is how a voice command is asked for.
-        if t < self.guard_until && ![&s.single, &s.hold].iter().any(|a| matches!(a, Some(Act::Layer(_) | Act::Voice))) {
+        if t < self.guard_until && ![&s.single, &s.hold].iter().any(|a| matches!(a, Some(Act::Layer(_) | Act::Voice | Act::Helper | Act::Clip))) {
             self.state[i] = State::Spent;
             return;
         }

@@ -1,10 +1,11 @@
-//! Test mode (`--test`): writes down what was pressed and what went to the game, takes screenshots and
+//! Test mode (a switch on the Logs page, or `--test`): writes down what was pressed and what went to the game, takes screenshots and
 //! voice notes (Mute + Cross held) through the controller's microphone, and shows the talk in a window of its own. All of it stays in
-//! `test\` beside the program.
+//! `test\` in your folder.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::buttons::{self, Buttons};
@@ -58,6 +59,8 @@ impl Chord {
 }
 
 pub struct Session {
+    /// Gone with the test, which ends the copying of Game.log.
+    _runs: Arc<()>,
     pub dir: PathBuf,
     events: File,
     start: Instant,
@@ -110,17 +113,19 @@ pub fn sent(before: &Out, now: &Out, key: impl Fn((u16, bool)) -> String) -> Str
 
 impl Session {
     /// Starts a new folder, and copies what Game.log gains from now on into it.
-    pub fn new(program: &Path, game_log: Option<PathBuf>) -> Result<Self, String> {
-        let dir = program.join("test").join(format!("{}", unix() as u64));
+    pub fn new(tests: &Path, game_log: Option<PathBuf>) -> Result<Self, String> {
+        let dir = tests.join(format!("{}", unix() as u64));
         std::fs::create_dir_all(&dir).map_err(|e| format!("{} cannot be made: {e}", dir.display()))?;
+        let runs = Arc::new(());
         let mut events = File::create(dir.join("events.tsv")).map_err(|e| e.to_string())?;
         let _ = writeln!(events, "unix\tseconds\tkind\twhat");
         if let Some(log) = game_log {
             let copy = dir.join("game.log");
-            std::thread::spawn(move || tail(&log, &copy));
+            let on = Arc::downgrade(&runs);
+            std::thread::spawn(move || tail(&log, &copy, || on.strong_count() > 0));
         }
         Ok(Session {
-            dir, events, start: Instant::now(), notes: 0, voice: None, buttons: 0, out: Out::default(), keys: Vec::new(),
+            _runs: runs, dir, events, start: Instant::now(), notes: 0, voice: None, buttons: 0, out: Out::default(), keys: Vec::new(),
             history: Vec::new(), pressed_at: -PRESSES_STAY, chat: Vec::new(), chat_rev: 0, said: (String::new(), 0.0), reply: None, looked: -1.0, recent: Vec::new(),
         })
     }
@@ -329,10 +334,10 @@ pub fn wrap(text: &str, width: usize) -> Vec<String> {
 }
 
 /// Copies what a growing file gains, also over a new start of the game.
-fn tail(from: &Path, to: &Path) {
+fn tail(from: &Path, to: &Path, on: impl Fn() -> bool) {
     let mut at = std::fs::metadata(from).map(|m| m.len()).unwrap_or(0);
     let Ok(mut out) = File::create(to) else { return };
-    loop {
+    while on() {
         if let Ok(mut f) = File::open(from) {
             let len = f.metadata().map(|m| m.len()).unwrap_or(0);
             if len < at {

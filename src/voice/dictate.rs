@@ -78,7 +78,7 @@ impl Dictate {
         }
         let Some(writer) = writer else {
             if pressed {
-                self.line = "needs its files: run \"Get dictation files.cmd\"".into();
+                self.line = "needs its files: Start page of the settings".into();
             }
             return out;
         };

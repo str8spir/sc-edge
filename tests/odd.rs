@@ -67,7 +67,7 @@ fn a_slip_in_a_file_of_yours_does_no_harm() {
             let place = Place { context: [Context::Foot, Context::Ship, Context::Car, Context::Mobi][n % 4], ..Place::default() };
             for i in 0..40 {
                 let t = 1.0 + f64::from(i) * 0.05;
-                let input = Input { buttons: 1 << d.below(31) | 1 << d.below(31), pull: [d.below(256) as u8, d.below(256) as u8], sticks: [128; 4], touch: None, motion: None };
+                let input = Input { buttons: 1 << d.below(31) | 1 << d.below(31), pull: [d.below(256) as u8, d.below(256) as u8], sticks: [128; 4], touch: None, motion: None, clock: None };
                 m.step(t, &input, place.clone());
                 if i == 39 && n % 40 == 0 {
                     draw::strip(&fonts, &screen.step(t, input.buttons, &m, true, false), 0.4);

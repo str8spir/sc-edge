@@ -92,6 +92,8 @@ pub struct Input {
     pub touch: Option<(u8, u16, u16)>,
     /// How the pad turns and which way it is pulled; only in a full report.
     pub motion: Option<crate::gyro::Motion>,
+    /// The pad's own clock, in thirds of a microsecond; only in a full report.
+    pub clock: Option<u32>,
 }
 
 /// The finger on the touchpad, from a full report.
@@ -118,6 +120,16 @@ pub fn motion(r: &[u8], bluetooth: bool) -> Option<crate::gyro::Motion> {
     Some((three(0), three(6)))
 }
 
+/// When the pad made the report, by its own clock.
+pub fn clock(r: &[u8], bluetooth: bool) -> Option<u32> {
+    let at = match (r.first()?, bluetooth) {
+        (0x31, true) => 2,
+        (0x01, false) => 1,
+        _ => return None,
+    };
+    Some(u32::from_le_bytes(r.get(at + 27..at + 31)?.try_into().ok()?)).filter(|&c| c != 0)
+}
+
 /// The sticks from a full report.
 pub fn sticks(r: &[u8], bluetooth: bool) -> Option<[u8; 4]> {
     let at = match (r.first()?, bluetooth) {
@@ -130,7 +142,7 @@ pub fn sticks(r: &[u8], bluetooth: bool) -> Option<[u8; 4]> {
 
 impl Default for Input {
     fn default() -> Self {
-        Input { pull: [0; 2], buttons: 0, sticks: [128; 4], touch: None, motion: None }
+        Input { pull: [0; 2], buttons: 0, sticks: [128; 4], touch: None, motion: None, clock: None }
     }
 }
 
@@ -195,8 +207,33 @@ pub trait Pad {
 }
 
 #[cfg(windows)]
+mod own;
+
+/// How the pad is reached, the first choice of the settings first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Reach {
+    /// Read and written on threads of its own, and no other program can open the pad meanwhile.
+    Alone,
+    /// The same, but others may open it too.
+    Beside,
+    /// Through hidapi, on the app's main thread, as before 0.28.
+    Before,
+}
+
+impl Reach {
+    pub fn named(name: &str) -> Self {
+        match name {
+            "shared" => Reach::Beside,
+            "as-before" => Reach::Before,
+            _ => Reach::Alone,
+        }
+    }
+}
+
+#[cfg(windows)]
 pub mod real {
     use super::*;
+    use super::own::{No, Own};
     use hidapi::{BusType, HidApi, HidDevice};
 
     /// Every such pad Windows has at the moment, by the name of its device, for hiding it. Asks Windows' own
@@ -220,6 +257,52 @@ pub mod real {
         raw.split(|&c| c == 0).filter(|s| !s.is_empty()).map(String::from_utf16_lossy).filter(|p| ours(p)).filter_map(|p| instance_of(&p)).map(|i| i.to_ascii_uppercase()).collect()
     }
 
+    /// The way to an opened pad.
+    enum Line {
+        Hidapi(HidDevice),
+        Own(Own),
+    }
+
+    impl Line {
+        /// The next report, waited for so many milliseconds at most; 0 long if there is none yet.
+        fn read_timeout(&self, b: &mut [u8], wait: i32) -> Result<usize, String> {
+            match self {
+                Line::Hidapi(d) => d.read_timeout(b, wait).map_err(|e| e.to_string()),
+                Line::Own(o) => Ok(o.read(std::time::Duration::from_millis(wait as u64))?.map_or(0, |r| {
+                    let n = r.len().min(b.len());
+                    b[..n].copy_from_slice(&r[..n]);
+                    n
+                })),
+            }
+        }
+
+        fn write(&self, r: &[u8]) -> Result<(), String> {
+            match self {
+                Line::Hidapi(d) => d.write(r).map(drop).map_err(|e| e.to_string()),
+                Line::Own(o) => {
+                    o.write(r);
+                    Ok(())
+                }
+            }
+        }
+    }
+
+    /// The app's own way to a pad, once it has shown that reports come through it.
+    fn own(path: &str, reach: Reach) -> Result<Own, String> {
+        let words = |no| match no {
+            No::Taken => "another program has it open".to_owned(),
+            No::Other(e) => e,
+        };
+        let line = match Own::open(path, reach == Reach::Alone) {
+            Err(No::Taken) => Own::open(path, false).map_err(words)?,
+            other => other.map_err(words)?,
+        };
+        match line.read(std::time::Duration::from_millis(800))? {
+            Some(_) => Ok(line),
+            None => Err("nothing came through it".to_owned()),
+        }
+    }
+
     pub struct Finder(HidApi);
 
     impl Finder {
@@ -227,27 +310,41 @@ pub mod real {
             HidApi::new().map(Finder).map_err(|e| e.to_string())
         }
 
+        /// Whether this program is shown such a pad at all.
+        pub fn sees(&self) -> bool {
+            self.0.device_list().any(|d| d.vendor_id() == SONY && PADS.iter().any(|p| p.0 == d.product_id()))
+        }
+
         /// The first pad found, an Edge before others.
-        pub fn find(&mut self) -> Option<Hid> {
+        pub fn find(&mut self, reach: Reach, say: impl Fn(&str)) -> Option<Hid> {
             self.0.refresh_devices().ok()?;
             PADS.iter().find_map(|&(pid, name)| {
                 self.0.device_list().filter(|d| d.vendor_id() == SONY && d.product_id() == pid && d.usage_page() == 1 && d.usage() == 5).find_map(|d| {
-                    let device = d.open_device(&self.0).ok()?;
+                    let own = (reach != Reach::Before).then(|| d.path().to_str().map_err(|e| e.to_string()).and_then(|path| own(path, reach)));
+                    let line = match own {
+                        Some(Ok(own)) => Line::Own(own),
+                        other => {
+                            if let Some(Err(e)) = other {
+                                say(&format!("The controller could not be read the new way ({e}); it is read as before."));
+                            }
+                            Line::Hidapi(d.open_device(&self.0).ok()?)
+                        }
+                    };
                     let bluetooth = matches!(d.bus_type(), BusType::Bluetooth);
-                    if bluetooth {
+                    if let (true, Line::Hidapi(device)) = (bluetooth, &line) {
                         // Asking for this makes the pad send its full reports.
                         let mut b = [0; 64];
                         b[0] = 0x05;
                         let _ = device.get_feature_report(&mut b);
                     }
-                    Some(Hid { device, name, bluetooth, turn: 0, first: true, mic: None, mic_turn: 0, sound: Vec::new(), fine: None, synth: Default::default(), mixer: Default::default(), encoder: None, half: None, count: 0, volume: 0.0, queue: Queue::default() })
+                    Some(Hid { device: line, name, bluetooth, turn: 0, first: true, mic: None, mic_turn: 0, sound: Vec::new(), fine: None, synth: Default::default(), mixer: Default::default(), encoder: None, half: None, count: 0, volume: 0.0, queue: Queue::default() })
                 })
             })
         }
     }
 
     pub struct Hid {
-        device: HidDevice,
+        device: Line,
         name: &'static str,
         bluetooth: bool,
         turn: u8,
@@ -290,7 +387,12 @@ pub mod real {
 
     impl Pad for Hid {
         fn name(&self) -> String {
-            format!("{} over {}", self.name, if self.bluetooth { "Bluetooth" } else { "USB" })
+            let way = match &self.device {
+                Line::Own(o) if o.alone => ", for this app alone",
+                Line::Own(_) => ", shared with other programs",
+                Line::Hidapi(_) => ", read as before 0.28",
+            };
+            format!("{} over {}{way}", self.name, if self.bluetooth { "Bluetooth" } else { "USB" })
         }
 
         fn read(&mut self) -> Result<Option<Input>, String> {
@@ -303,7 +405,7 @@ pub mod real {
             let left = self.queue.begin();
             // The first may be waited for; what else is there by now is newer.
             for wait in std::iter::once(if left { 0 } else { 4 }).chain(std::iter::repeat_n(0, 31)) {
-                match self.device.read_timeout(&mut b, wait).map_err(|e| e.to_string())? {
+                match self.device.read_timeout(&mut b, wait)? {
                     0 => break,
                     n => {
                         if let Some(frame) = sound(&b[..n]).filter(|_| self.bluetooth) {
@@ -313,7 +415,7 @@ pub mod real {
                         } else if let Some(pull) = pulls(&b[..n], self.bluetooth) {
                             let buttons = crate::buttons::read(&b[..n], self.bluetooth).unwrap_or_default();
                             let sticks = sticks(&b[..n], self.bluetooth).unwrap_or([128; 4]);
-                            let new = Input { pull, buttons, sticks, touch: touch(&b[..n], self.bluetooth), motion: motion(&b[..n], self.bluetooth) };
+                            let new = Input { pull, buttons, sticks, touch: touch(&b[..n], self.bluetooth), motion: motion(&b[..n], self.bluetooth), clock: clock(&b[..n], self.bluetooth) };
                             if !self.queue.add(new) {
                                 break;
                             }
@@ -405,7 +507,7 @@ pub mod real {
                 }
             }
             self.turn = (self.turn + 1) & 15;
-            self.device.write(&r).map_err(|e| e.to_string())?;
+            self.device.write(&r)?;
             self.first &= out.is_none_or(|o| o.light.is_none());
             Ok(())
         }

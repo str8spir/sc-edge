@@ -91,14 +91,19 @@ async fn a_wrong_passphrase_is_said() {
 
 #[test]
 fn only_the_newest_recordings_stay() {
-    let dir = std::env::temp_dir().join(format!("sc-edge-thin-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    for name in ["dbox-9.jsonl", "dbox-100.jsonl", "dbox-20.jsonl", "dbox-yours.jsonl", "notes.jsonl"] {
-        std::fs::write(dir.join(name), "x").unwrap();
+    let user = std::env::temp_dir().join(format!("sc-edge-thin-{}", std::process::id()));
+    let home = sc_edge::home::Home { program: user.clone(), user: user.clone() };
+    for (name, recorded) in [("1798650000", true), ("1798650300", true), ("1798650200", true), ("1798650400", false)] {
+        let test = home.tests().join(name);
+        std::fs::create_dir_all(&test).unwrap();
+        std::fs::write(test.join("events.tsv"), "x").unwrap();
+        if recorded {
+            std::fs::write(test.join("dbox.jsonl"), "x").unwrap();
+        }
     }
-    sc_edge::dbox::server::thin(&dir, 2);
-    let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
-    left.sort();
-    assert_eq!(left, ["dbox-100.jsonl", "dbox-20.jsonl", "dbox-yours.jsonl", "notes.jsonl"]);
-    std::fs::remove_dir_all(&dir).unwrap();
+    home.thin_feeds();
+    let has = |name: &str, file: &str| home.tests().join(name).join(file).is_file();
+    assert!(!has("1798650000", "dbox.jsonl") && has("1798650200", "dbox.jsonl") && has("1798650300", "dbox.jsonl"));
+    assert!(has("1798650000", "events.tsv"), "the rest of a test stays");
+    std::fs::remove_dir_all(&user).unwrap();
 }

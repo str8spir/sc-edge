@@ -1051,12 +1051,18 @@ pub fn checks(fonts: &Fonts, lines: &[crate::moments::Check], t: f32, light: [u8
 
 /// The chat's own window: who said what, the newest at the bottom. `true` marks your own words.
 pub fn chat(fonts: &Fonts, said: &[(bool, String)], scale: f32) -> Picture {
+    chat_with(fonts, said, "CLAUDE", scale)
+}
+
+/// The same box, with another name for the one who answers.
+pub fn chat_with(fonts: &Fonts, said: &[(bool, String)], other: &str, scale: f32) -> Picture {
     const W: f32 = 430.0;
     const LINE: f32 = 19.0;
     const MOST: usize = 18;
     let mut lines: Vec<([u8; 3], String)> = Vec::new();
     for (mine, text) in said {
-        let (name, colour) = if *mine { ("YOU: ", AMBER) } else { ("CLAUDE: ", WHITE) };
+        let (name, colour) = if *mine { ("YOU: ", AMBER) } else { ("", WHITE) };
+        let name = if *mine { name.to_owned() } else { format!("{other}: ") };
         lines.extend(crate::testing::wrap(&format!("{name}{text}"), 56).into_iter().map(|l| (colour, l)));
     }
     let lines = &lines[lines.len().saturating_sub(MOST)..];
