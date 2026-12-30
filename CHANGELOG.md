@@ -1,6 +1,17 @@
 # Changelog
 
 ```
+NEW IN 0.28.2
+- VR has buttons of its own, there only while the game runs in the headset (the game's log says when): Mute + R3
+  recenters, held it goes to theater mode and back. By voice: "center view" and "theater mode".
+- When the radio stalls while the microphone is on, a word to the microphone no longer takes the place of "motors off".
+- The feel test, and any other restart of the app from its own window, no longer shows the real Edge to a running game
+  for a moment, which could make presses count twice until the game was started again.
+- "Talk to Claude" (Mute + Cross held) records with test mode off too: it switches test mode on by itself. It did nothing
+  before, without a word. Test mode has its button on page Start as well as on page Logs.
+- Headset: the chat's newest lines and the AI's answers stand above the HUD there as well, for as long as it takes to read.
+- AI helper: a free Gemini key may not search the web; the question is asked again without that instead of failing.
+
 NEW IN 0.28.1
 - Clips: pulling out the headset no longer ends a recording; it goes on, silent until there is sound again. Quitting while
   one runs finishes the file and its list of presses, however long that takes. Pressing twice in a hurry loses nothing.
@@ -12,7 +23,7 @@ One program
   one folder, sc-user: settings, log files, voice files, test sessions.
 - Your settings of 0.27 and before are found and taken along, sc-edge.toml with the passphrase too.
 - Page Start: whether the pad, the game, the buttons and the shots are there, and what to do where one is not. The
-  passphrase, the voice downloads, the feel test and test mode are buttons there.
+  passphrase, the voice downloads, and the feel test are buttons there; test mode is on page Logs.
 - Start with Windows (page General): it waits by the clock, wakes when the game starts and goes back to waiting after it.
 - Logs: a page to read and search them, a file for each start, and one button that packs a report without your
   passphrase and keys.

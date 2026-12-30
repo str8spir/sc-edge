@@ -103,6 +103,11 @@ impl Headset {
         self.lock().stage.alert(picture);
     }
 
+    /// What was just said to you or by you, for so many seconds.
+    pub fn talk(&self, picture: Option<Picture>, secs: u64) {
+        self.lock().stage.talk(picture.map(|p| (p, Instant::now() + Duration::from_secs(secs))));
+    }
+
     pub fn keys(&self, picture: Option<Picture>) {
         self.lock().stage.keys(picture);
     }

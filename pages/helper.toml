@@ -18,7 +18,7 @@ default = "off"
 key = "web"
 type = "toggle"
 label = "It may look things up on the web"
-help = "Claude, ChatGPT and Gemini only. Better advice on contracts; a search can cost a little extra."
+help = "Claude, ChatGPT and Gemini only. Better advice on contracts; a search can cost a little extra. A free Gemini key cannot search: it then answers from what it knows."
 default = true
 
 [[section]]

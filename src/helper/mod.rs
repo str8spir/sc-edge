@@ -484,6 +484,10 @@ fn send(mut ai: Ai, earlier: &[(String, String)], question: &str, picture: Optio
         let mut response = post.send(request.body.to_string()).map_err(unreachable)?;
         let status = response.status().as_u16();
         let text = response.body_mut().read_to_string().map_err(|e| format!("The answer broke off: {e}"))?;
+        // A free Gemini key answers, but does not search: then it answers from what it knows.
+        if api::may_not_search(ai.who, status, &mut request.body) {
+            continue;
+        }
         if !(200..300).contains(&status) {
             return Err(api::refused(status, &text, &ai.key));
         }

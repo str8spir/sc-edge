@@ -27,11 +27,14 @@ pub struct Held {
     pub helmet: Option<bool>,
     /// A medical gun sits in the pistol slot, or is the pistol now in hand.
     pub medgun: bool,
+    /// The game is drawn for a headset, and there on its flat screen.
+    pub vr: bool,
+    pub theater: bool,
 }
 
 impl Held {
     pub fn empty() -> Self {
-        Held { kind: Kind::Empty, class: String::new(), reloads: 0, id: 0, era: 0, mode: 0, bag: 0, helmet: None, medgun: false }
+        Held { kind: Kind::Empty, class: String::new(), reloads: 0, id: 0, era: 0, mode: 0, bag: 0, helmet: None, medgun: false, vr: false, theater: false }
     }
 }
 
@@ -53,6 +56,8 @@ pub struct Hand {
     helmet: Option<bool>,
     /// The number of the medical gun carried as a pistol.
     medgun: Option<String>,
+    vr: bool,
+    theater: bool,
 }
 
 fn field<'a>(line: &'a str, name: &str) -> Option<&'a str> {
@@ -64,8 +69,8 @@ fn field<'a>(line: &'a str, name: &str) -> Option<&'a str> {
 impl Hand {
     pub fn held(&self) -> Held {
         match &self.held {
-            None => Held { reloads: self.reloads, era: self.era, bag: self.bag(), helmet: self.helmet, medgun: self.medgun.is_some(), ..Held::empty() },
-            Some((class, id)) => Held { kind: classify(class, self.heads.get(id).map(String::as_str)), class: class.clone(), reloads: self.reloads, id: id.parse().unwrap_or(0), era: self.era, mode: 0, bag: self.bag(), helmet: self.helmet, medgun: self.medgun.is_some() },
+            None => Held { reloads: self.reloads, era: self.era, bag: self.bag(), helmet: self.helmet, medgun: self.medgun.is_some(), vr: self.vr, theater: self.vr && self.theater, ..Held::empty() },
+            Some((class, id)) => Held { kind: classify(class, self.heads.get(id).map(String::as_str)), class: class.clone(), reloads: self.reloads, id: id.parse().unwrap_or(0), era: self.era, mode: 0, bag: self.bag(), helmet: self.helmet, medgun: self.medgun.is_some(), vr: self.vr, theater: self.vr && self.theater },
         }
     }
 
@@ -86,6 +91,14 @@ impl Hand {
             self.bag_open = false;
         } else if line.contains("<AttachmentReceived>") {
             self.attached(line);
+        } else if let Some((_, told)) = line.split_once("[OpenXR] ") {
+            // "VR: DISABLED -> ENABLED", "Theater Mode: ENABLED -> DISABLED"
+            let on = told.trim_end().ends_with("-> ENABLED");
+            if told.starts_with("VR: ") {
+                self.vr = on;
+            } else if told.starts_with("Theater Mode: ") {
+                self.theater = on;
+            }
         } else if line.contains("CSCActorControlAdditiveStatePlace::DoPlace]") {
             // Set down in the world: it goes to no slot, so no other line tells of it.
             if self.held.as_ref().is_some_and(|(_, id)| line.contains(&format!("[{id}]"))) {
@@ -280,6 +293,23 @@ mod tests {
         assert_eq!(h.held().class, "Drink_bottle_gg_01_a", "not yet down");
         h.line(&format!("<2026-12-29T21:38:30.201Z> [Notice] <[ActorState] Place> [ACTOR STATE][CSCActorControlAdditiveStatePlace::DoPlace] 'Pilot' [1] placed 'Drink_bottle_gg_01_a_{id}' [{id}] loosely in environment"));
         assert_eq!(h.held().class, Held::empty().class);
+    }
+
+    #[test]
+    fn the_headset_and_its_theater_are_followed() {
+        let mut h = Hand::default();
+        h.line("<2026-12-30T22:22:16.560Z> [OpenXR] Using SteamVR/OpenXR : aapvr (Runtime: SteamVR/OpenXR - 2.19.7)");
+        assert!(!h.held().vr, "found, not yet on");
+        h.line("<2026-12-30T22:22:29.331Z> [OpenXR] VR: DISABLED -> ENABLED");
+        assert_eq!((h.held().vr, h.held().theater), (true, false));
+        h.line("<2026-12-30T22:22:36.855Z> [OpenXR] Theater Mode: DISABLED -> ENABLED");
+        assert!(h.held().theater);
+        h.clear();
+        assert!(h.held().vr, "an empty hand takes no headset off");
+        h.line("<2026-12-30T22:25:40.928Z> [OpenXR] Theater Mode: ENABLED -> DISABLED");
+        assert_eq!((h.held().vr, h.held().theater), (true, false));
+        h.line("<2026-12-30T22:40:00.000Z> [OpenXR] VR: ENABLED -> DISABLED");
+        assert!(!h.held().vr);
     }
 
     #[test]

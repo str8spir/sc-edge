@@ -59,6 +59,8 @@ pub struct Mark {
 pub struct Facts {
     pub torch: bool,
     pub laser: bool,
+    /// VR on the game's flat screen.
+    pub theater: bool,
     pub helmet: Option<bool>,
     pub lights: Option<bool>,
     pub engines: Option<bool>,
@@ -183,6 +185,7 @@ pub fn switched(id: &str, f: &Facts) -> Option<bool> {
         "vtol" => f.vtol,
         "helmet" => f.helmet,
         "torch" => Some(f.torch),
+        "theater" => Some(f.theater),
         _ => None,
     }
 }
@@ -287,6 +290,8 @@ pub fn mark(panel: &mut Panel, f: &Facts) {
             "flashlight" => c.mark = foot(f.torch),
             "laser / light" => c.mark = foot(f.laser),
             "helmet" => c.mark = told(f.helmet),
+            // The second thing on its button, where a lamp would stand for the first.
+            "theater mode" if f.theater => c.label = "leave theater".into(),
             "lights" => c.mark = told(f.lights),
             "engines" | "engines power" | "engines on / off" => c.mark = told(f.engines),
             "weapons" | "guns power" | "guns on / off" => c.mark = told(f.guns),

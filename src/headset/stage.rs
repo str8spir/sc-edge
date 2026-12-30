@@ -1,4 +1,4 @@
-//! The boxes the headset shows, put together into one picture: alerts on top, then the keyboard,
+//! The boxes the headset shows, put together into one picture: the newest talk on top, then alerts, then the keyboard,
 //! then the strip at the bottom.
 
 use crate::draw::Picture;
@@ -12,6 +12,8 @@ pub struct Stage {
     alert: Option<Picture>,
     keys: Option<Picture>,
     test: Option<(Picture, Instant)>,
+    /// What was just said, until when: it would stand in your view for good otherwise.
+    talk: Option<(Picture, Instant)>,
     full: f32,
     version: u64,
 }
@@ -54,8 +56,18 @@ impl Stage {
         self.version += 1;
     }
 
-    /// Goes up with every change. Also ends the test sample when its time is up.
+    pub fn talk(&mut self, new: Option<(Picture, Instant)>) {
+        if self.talk != new {
+            self.talk = new;
+            self.version += 1;
+        }
+    }
+
+    /// Goes up with every change. Also ends the test sample and the talk when their time is up.
     pub fn version(&mut self, now: Instant) -> u64 {
+        if self.talk.as_ref().is_some_and(|t| now >= t.1) {
+            self.talk(None);
+        }
         if self.test.as_ref().is_some_and(|t| now >= t.1) {
             self.test = None;
             self.version += 1;
@@ -64,7 +76,7 @@ impl Stage {
     }
 
     pub fn frame(&self) -> Frame {
-        let parts: Vec<&Picture> = [self.test.as_ref().map(|t| &t.0), self.alert.as_ref(), self.keys.as_ref(), self.strip.as_ref()]
+        let parts: Vec<&Picture> = [self.test.as_ref().map(|t| &t.0), self.talk.as_ref().map(|t| &t.0), self.alert.as_ref(), self.keys.as_ref(), self.strip.as_ref()]
             .into_iter()
             .flatten()
             .filter(|p| p.w > 0 && p.h > 0)
@@ -124,6 +136,19 @@ mod tests {
         let during = s.version(now);
         assert!(during > v);
         assert!(s.version(now + Duration::from_secs(2)) > during);
+        assert_eq!(s.frame().picture.unwrap().h, 2);
+    }
+
+    #[test]
+    fn an_answer_stands_above_all_for_a_while() {
+        let mut s = Stage::default();
+        let now = Instant::now();
+        s.strip(Some(solid(8, 2, 1)), 8.0);
+        s.talk(Some((solid(4, 3, 5), now + Duration::from_secs(30))));
+        let v = s.version(now);
+        let f = s.frame();
+        assert_eq!((f.picture.unwrap().h, f.base), (3 + GAP + 2, 2), "the strip stays where it is");
+        assert!(s.version(now + Duration::from_secs(31)) > v);
         assert_eq!(s.frame().picture.unwrap().h, 2);
     }
 }

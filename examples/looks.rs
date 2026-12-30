@@ -23,7 +23,7 @@ fn main() {
                 for (case, ship, held) in cases {
                     let mut m = Mapper::new(map::read(map::OWN).unwrap());
                     let mut screen = hud::Hud::default();
-                    let place = if ship { Place { context: Context::Ship, tags: vec!["flying"], r2_point: None } } else { Place { context: Context::Foot, tags: vec!["weapon"], r2_point: None } };
+                    let place = if ship { Place { context: Context::Ship, tags: vec!["flying"], ..Default::default() } } else { Place { context: Context::Foot, tags: vec!["weapon"], ..Default::default() } };
                     let down = if held.is_empty() { 0 } else { bit(held) };
                     let mut p = None;
                     for n in 0..if held == "up" { 9 } else { 60 } {

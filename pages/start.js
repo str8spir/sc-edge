@@ -65,8 +65,14 @@ export default async function (root, app) {
     }));
 
   const feel = el("button", { onclick: () => again("feels") }), told = el("p", { className: "help" });
+  const test = el("button", { onclick: () => app.command("app", "test") }), testing = el("p", { className: "help" });
   const show = () => {
-    const on = now().demo === true;
+    const on = now().demo === true, tested = now().test;
+    test.textContent = tested ? "End the test" : "Start a test";
+    test.classList.toggle("on", Boolean(tested));
+    test.disabled = on;
+    testing.textContent = tested ? "Running. Mute + Cross held in the game: a screenshot and your voice."
+      : "Writes down your presses and what the game got, to find out what went wrong. Mute + Cross held in the game starts it too, with a screenshot and your voice.";
     feel.textContent = on ? "End the feel test" : "Start the feel test";
     told.textContent = on ? "D-pad right and left: the next or the last feel. D-pad up and down: another group. Pull and hold R2 or L2 to feel a gun or a tool."
       : "Every feel one after the other, on the controller, without the game. The buttons do nothing in the game meanwhile.";
@@ -79,6 +85,7 @@ export default async function (root, app) {
   const version = el("p", { className: "help" }, `SC Edge ${now().version ?? ""}. Made by players: not endorsed or supported by Cloud Imperium Games.`);
   root.append(ready, el("div", { className: "sections" }, files(app),
     el("section", {}, el("h3", {}, "Feel test"), told, el("div", { className: "bar" }, feel)),
+    el("section", {}, el("h3", {}, "Test mode"), testing, el("div", { className: "bar" }, test)),
     el("section", {}, el("h3", {}, "This app"), version, startup && app.row(general, startup), el("div", { className: "bar" },
       el("button", { onclick: () => again("restart") }, "Start again"), el("button", { onclick: () => app.call("show", { what: "yours" }) }, "Open my folder")))));
 }

@@ -93,7 +93,7 @@ pub fn place(layer: Layer, s: Option<&Snapshot>, held: Kind, inventory: bool, be
             _ => None,
         });
     }
-    Place { context, tags, r2_point: None }
+    Place { context, tags, ..Place::default() }
 }
 
 #[cfg(test)]

@@ -231,6 +231,11 @@ pub fn read(who: Who, sent: &Value, reply: &Value) -> Result<Reply, String> {
     Ok(Reply::Done(a))
 }
 
+/// Whether a refusal may be about the web search alone. It is taken out of the question then, to ask once more.
+pub fn may_not_search(who: Who, status: u16, body: &mut Value) -> bool {
+    who == Who::Gemini && matches!(status, 400 | 403 | 429) && body.as_object_mut().is_some_and(|b| b.remove("tools").is_some())
+}
+
 /// What to say for a bad status, with the provider's own words. The key is taken out of them.
 pub fn refused(status: u16, body: &str, key: &str) -> String {
     let said = serde_json::from_str::<Value>(body).ok();
@@ -299,6 +304,17 @@ mod tests {
         assert!(read(Who::Claude, &json!({}), &json!({ "stop_reason": "refusal", "content": [] })).is_err());
         let Ok(Reply::More(next)) = read(Who::Claude, &json!({ "messages": [1] }), &json!({ "stop_reason": "pause_turn", "content": [2], "container": { "id": "c" } })) else { panic!() };
         assert_eq!((next["messages"].as_array().unwrap().len(), &next["container"]), (2, &json!("c")));
+    }
+
+    #[test]
+    fn a_free_key_is_asked_again_without_the_search_and_only_once() {
+        let mut g = request(&ai(Who::Gemini, "gemini-3.8-flash"), &Ask { earlier: &[], question: "q", picture: None }).body;
+        assert!(!may_not_search(Who::Gemini, 401, &mut g) && !may_not_search(Who::Gemini, 200, &mut g));
+        assert!(may_not_search(Who::Gemini, 429, &mut g));
+        assert!(g.get("tools").is_none() && g["contents"][0]["parts"][0]["text"] == "q");
+        assert!(!may_not_search(Who::Gemini, 429, &mut g));
+        let mut c = json!({ "tools": [1] });
+        assert!(!may_not_search(Who::Claude, 429, &mut c));
     }
 
     #[test]

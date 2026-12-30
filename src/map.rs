@@ -315,7 +315,7 @@ pub fn timing(text: &str) -> Result<Timing, String> {
 }
 
 pub const OWN: &str = include_str!("controls.toml");
-const PLACES: [&str; 27] = ["contacts", "mobiglas", "starmap", "aiming", "inventory", "melee", "grenade", "pen", "item", "hands", "foot", "ship", "turret", "car", "eva", "menu", "seated", "safe", "weapon", "medical", "tool", "tractor", "mining", "salvage", "scanning", "missiles", "quantum"];
+const PLACES: [&str; 28] = ["vr", "contacts", "mobiglas", "starmap", "aiming", "inventory", "melee", "grenade", "pen", "item", "hands", "foot", "ship", "turret", "car", "eva", "menu", "seated", "safe", "weapon", "medical", "tool", "tractor", "mining", "salvage", "scanning", "missiles", "quantum"];
 
 pub fn read(text: &str) -> Result<Vec<Bind>, String> {
     static OURS: std::sync::OnceLock<Vec<Bind>> = std::sync::OnceLock::new();
@@ -420,6 +420,8 @@ pub struct Place {
     pub tags: Vec<&'static str>,
     /// How deep R2 must be for the game to get the shot; `None` passes the pull on as it is.
     pub r2_point: Option<u8>,
+    /// The game runs in a headset.
+    pub vr: bool,
 }
 
 /// What the settings window decides about aiming and flying.
@@ -442,19 +444,28 @@ impl Default for Play {
     }
 }
 
+/// Rows that name no situation.
+fn anywhere(places: &[String]) -> bool {
+    places.iter().all(|p| p == "vr")
+}
+
 impl Place {
     /// With the tractor beam in hand L1 is a beam, so it has no extras.
     pub fn no_extras(&self, buttons: Buttons) -> bool {
         self.tags.contains(&"tractor") && buttons & buttons::bit("l1") != 0 && buttons.count_ones() > 1
     }
 
+    /// "vr" asks for the headset on top of the rest: alone it is anywhere, with "ship" in a ship only.
     pub fn is(&self, places: &[String]) -> bool {
+        if !self.vr && places.iter().any(|p| p == "vr") {
+            return false;
+        }
         // In the inventory and in mobiGlas only their own rows work, not those that work everywhere else.
         // Contacts is a screen of its own inside mobiGlas: nothing of mobiGlas works there.
         if self.tags.contains(&"contacts") {
             return places.iter().any(|p| p == "contacts");
         }
-        (places.is_empty() && !matches!(self.context, Context::Bag | Context::Mobi)) || places.iter().any(|p| p == self.context.tag() || self.tags.iter().any(|t| p == t))
+        (anywhere(places) && !matches!(self.context, Context::Bag | Context::Mobi)) || places.iter().any(|p| p == self.context.tag() || self.tags.iter().any(|t| p == t))
     }
 }
 
@@ -891,7 +902,7 @@ impl Mapper {
     /// Whether a row is for where you are. The comms layer is for everywhere, the panels included.
     pub fn applies(&self, b: &Bind) -> bool {
         let comms = b.sheet == Sheet::Comms || matches!(b.act, Act::Layer(Sheet::Comms));
-        (self.place.is(&b.places) || (comms && b.places.is_empty())) && !self.place.no_extras(b.buttons)
+        (self.place.is(&b.places) || (comms && anywhere(&b.places) && (b.places.is_empty() || self.place.vr))) && !self.place.no_extras(b.buttons)
     }
 
     /// The table's rows for a button, given what else is held. Combinations go before single buttons.
@@ -1206,6 +1217,7 @@ impl Mapper {
     }
 
     pub fn step(&mut self, t: f64, input: &Input, mut place: Place) -> Out {
+        let vr = place.vr;
         // Down the sights: a gun in hand and L2 held.
         if place.tags.contains(&"weapon") && !self.let_go[0] && (input.pull[0] > SIGHTS || input.buttons & buttons::bit("l2") != 0) {
             place.tags.push("aiming");
@@ -1232,6 +1244,7 @@ impl Mapper {
                 place = Place { context: Context::Mobi, tags: vec!["contacts"], ..Place::default() };
             }
         }
+        place.vr = vr;
         self.frozen = vehicle && place.context == Context::Mobi;
         let dt = (t - self.last_t).clamp(0.0, 0.05) as f32;
         self.last_t = t;
@@ -1249,7 +1262,7 @@ impl Mapper {
             self.place = place;
             self.regroup();
         } else {
-            let changed = self.place.tags != place.tags;
+            let changed = self.place.tags != place.tags || self.place.vr != place.vr;
             self.place = place;
             if changed {
                 self.regroup();

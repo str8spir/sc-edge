@@ -12,6 +12,7 @@
 # in    situations: foot ship turret car eva menu inventory seated safe; also weapon medical tool tractor melee
 #       grenade pen item hands (hands = nothing held)
 #       mining salvage scanning missiles landed flying quantum. Left out = everywhere.
+#       vr = only while the game runs in a headset; alone it is everywhere there, with others it goes on top.
 # layer "main" (default), "comms" (hold Mute), "camera" (hold Create), "ps" (hold PS)
 # "screen:back" closes the panel that is open (both back paddles always do).
 # "escmenu" opens the Esc menu; "chat:enter" presses Enter and brings up the pad keyboard.
@@ -1376,6 +1377,22 @@ do = "key:f12"
 t = "show chat"
 layer = "comms"
 game = "default/toggle_chat"
+[[bind]]
+b = "r3"
+how = "tap"
+do = "key:num5"
+t = "recenter VR"
+in = ["vr"]
+layer = "comms"
+game = "player_input_optical_tracking/hmd_recenter"
+[[bind]]
+b = "r3"
+how = "hold"
+do = "key:lalt+num5"
+t = "theater mode"
+in = ["vr"]
+layer = "comms"
+game = "player_input_optical_tracking/hmd_theater_mode_toggle"
 [[bind]]
 b = "r2"
 do = "wheel:up"

@@ -15,7 +15,7 @@ const PLACES = [
 ];
 const MAIN = 7;
 const PLACE = Object.fromEntries(PLACES.map(([id, name]) => [id, name]));
-Object.assign(PLACE, { hands: "Empty hands", quantum: "Quantum", landed: "Landed", flying: "Flying" });
+Object.assign(PLACE, { hands: "Empty hands", quantum: "Quantum", landed: "Landed", flying: "Flying", vr: "Only in VR" });
 const placeName = (id) => PLACE[id] ?? id;
 
 /** What can be held first. A `sheet` is a layer of its own in the table; the others are combinations. */
@@ -82,7 +82,8 @@ export default async function (root, app) {
   const held = () => LAYERS.find((l) => l.id === layer);
   const tags = () => PLACES.find((p) => p[0] === where)?.[2] ?? [where];
   const fits = (row, sheet) => {
-    const t = tags(), places = row.in ?? [];
+    // "vr" asks for the headset on top of the rest, so here the row is where the others say.
+    const t = tags(), places = (row.in ?? []).filter((p) => p !== "vr");
     if ((row.layer || "main") !== sheet) return false;
     // With the tractor beam L1 is a beam, so it has no combinations.
     if (t.includes("tractor") && /(^|\+)l1(\+|$)/.test(row.b) && row.b.includes("+")) return false;
@@ -184,7 +185,8 @@ export default async function (root, app) {
     }
     const places = row.in ?? [];
     // A row for several situations is changed for all of them, unless you ask for this one only.
-    const only = () => (alone && !found.mine && places.length !== 1 ? { in: [where] } : {});
+    const vr = places.filter((p) => p === "vr");
+    const only = () => (alone && !found.mine && places.length - vr.length !== 1 ? { in: [...vr, where] } : {});
     const edit = (change) => save(row, { ...only(), ...change });
     const label = el("input", { type: "text", value: row.t ?? "", placeholder: "No label", "aria-label": "Label on the HUD", "data-f": `${id}-t`, onchange: () => (found.fresh ? (row.t = label.value.trim()) : edit({ t: label.value.trim() })) });
     const words = el("b", {}, plain(row.do));

@@ -15,9 +15,9 @@
 
 **[Watch the full video (about 3 minutes, no sound)](docs/video/sc-edge-montage.mp4)** (made before 0.27.3)
 
-**New in 0.28.1, not yet tried on real hardware:** one single program with a Start and a Logs page, start with Windows, a clip recorder, an AI helper and a new way of reading the controller. Since 0.27.3 also: nine HUD designs, a HUD you can take apart, red alert, check lists and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
+**New in 0.28.2, not yet tried on real hardware:** one single program with a Start and a Logs page, start with Windows, a clip recorder, an AI helper and a new way of reading the controller. Since 0.27.3 also: nine HUD designs, a HUD you can take apart, red alert, check lists and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
 
-[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0281) · [Build](#build)
+[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0282) · [Build](#build)
 
 ## The story
 
@@ -159,6 +159,8 @@ One person plays with it on one PC. **(new)** marks what has not been tried in t
 ### VR
 
 - **(new)** The HUD as a SteamVR overlay, or through OpenKneeboard for other headset runtimes.
+- **(new)** While the game runs in the headset: Mute + R3 recenters, held it goes to theater mode and back. By voice too: "center view" and "theater mode".
+- **(new)** The chat's newest lines and the AI's answers stand above the HUD in the headset as well.
 
 ### One program (new)
 
@@ -176,7 +178,7 @@ One person plays with it on one PC. **(new)** marks what has not been tried in t
 
 - **Bring your own AI.** It is off until you pick one on page AI helper: Claude, ChatGPT, Gemini, Ollama, LM Studio, or anything that talks like OpenAI's chat completions.
 - Claude, ChatGPT and Gemini need your own API key, billed by them apart from any chat subscription. Ollama and LM Studio run on your PC.
-- Bring your own key, and mind your provider's terms: they set who may use the service and where. If a Gemini key gives errors, switch off "It may look things up on the web" on page AI helper.
+- Bring your own key, and mind your provider's terms: they set who may use the service and where.
 - **Gemini users in the EEA, Switzerland or the UK:** [Google's terms](https://aistudio.google.com/docs/terms) say that only Paid Services may be used when making API clients available to users there, and that you must be 18 or older to use the API. Read them before you pick Gemini.
 - In the game, Mute + D-pad left asks about what is on the screen; hold it to say your question.
 
@@ -247,6 +249,67 @@ The voice files are downloaded when you press their button in the settings: Vosk
 
 Cross-building from Linux: add `--target x86_64-pc-windows-gnu` (needs `mingw-w64`).
 `cargo run --example preview <existing folder>` draws the HUD pictures without the game.
+
+## How to use it (version 0.28.2)
+
+### Before the first start
+
+- Install [HidHide](https://github.com/nefarius/HidHide) and [ViGEmBus](https://github.com/nefarius/ViGEmBus), and close HidHide's settings window.
+- Put `sc-edge.exe` in a folder of its own.
+- Run the game in a window or borderless, or the HUD will not show.
+- In the game: Options > Comms, FOIP, VR & Head Tracking. Turn **Game Telemetry** on and copy the passphrase. Turn **Game Telemetry Actions** on too if you want commands by name.
+
+### Close other controller tools first
+
+Close **reWASD, DSX** and anything like them, and Steam too if presses count twice (Steam Input can hold the Edge).
+
+Why: SC Edge reads the real Edge, hides it, and gives the game a virtual Xbox pad instead. Another tool that reads the Edge passes your presses on a second time, so one press does two things, or does something from that tool's layout. It can also overwrite the triggers, rumble and light bar. HidHide keeps the real pad from programs that open it later, but whatever already holds it may go on seeing it. That is also why the order below matters.
+
+### Starting, in this order
+
+1. Connect the DualSense Edge.
+2. Start `sc-edge.exe`. Its icon appears by the clock; a click opens the settings window.
+3. The first time, on page **Start**, paste the telemetry passphrase under Game data and save it.
+4. **Wait for the OK:** on page Start, *Controller* is green and *Buttons* says that the game gets a virtual controller and your real Edge is hidden from it.
+5. **Only then start Star Citizen.** If the game was already open, close it and start it again, because it may still hold the real Edge.
+
+If *Buttons* says they are off, it also says why. Close the other tools and press **Try again**.
+*Game data* turns green once you are in the game.
+
+To stop, pick Quit from the icon by the clock. The real Edge comes back.
+If it stays hidden after a crash, start the app once more and quit it, or run `sc-edge.exe --restore`.
+
+### Shortcuts
+
+| Do this | What happens |
+|---|---|
+| Ctrl+Alt+H on the keyboard, or L3 + R3 together | Hide or show the HUD |
+| Mute + touchpad | App menu: HUD design and amount, size and place, trigger and rumble strength, tilt to aim, hide HUD, reset buttons |
+| R1 + touchpad (in a ship) | Ship setup menu |
+| Rest a finger on the touchpad | A quiet HUD shows its words again |
+| Hold Create + Options for a second | Switch SC Edge's layers off (plain gamepad) and on again |
+| L1 or R1 with both back paddles | Start the layers afresh if the HUD and the game get out of step (in a vehicle use R1) |
+| Both back paddles | Close the open panel |
+| Mute + R3 (in VR) | Tap: recenter. Hold: theater mode and back |
+| Mute + Cross, held | Record a note with a screenshot; switches test mode on by itself |
+| Mute + D-pad right | Tap: save the last 30 seconds. Hold: start or end a recording |
+| Mute + D-pad left | Ask the AI about what is on screen; hold to say the question |
+| Diamond icon by the clock | Settings, hide or show the HUD, move the HUD boxes, quit |
+
+In the menus the D-pad chooses, Cross uses and Circle closes.
+
+### Testing functions
+
+**This is still a testing build**, and some of its testing tools are part of it. The feel test and test mode are buttons on page Start, or start them from a command prompt:
+
+| Command or button | What it does |
+|---|---|
+| `sc-edge.exe --demo` | Plays the feels without the game. The D-pad moves between them |
+| `sc-edge.exe --test` | Test mode: records what you pressed and what went to the game, in `sc-user\test` |
+| Mute + Cross, held | A short hold saves a screenshot; hold longer to record a voice note with it. Switches test mode on if it was off |
+| `sc-edge.exe --restore` | Shows the real Edge again after a crash |
+
+The settings window also has test buttons for the feels, commands and popups. Test mode saves pictures of your screen and your voice, so look through the folder before you share any of it. The Logs page packs a report for a bug, without passphrase and names.
 
 ## Optional: D-BOX game data
 

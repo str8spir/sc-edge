@@ -45,7 +45,7 @@ fn main() {
             weapons: vec![Default::default()], ..Ship::default()
         };
         let game = Snapshot { in_game: true, health: Some(1.0), place: if sits { Where::Seat } else { Where::Foot }, ship: sits.then(|| ship.clone()), ..Snapshot::default() };
-        let place = if sits { Place { context: Context::Ship, tags: vec!["flying"], r2_point: None } } else { Place { context: Context::Foot, tags: vec!["hands"], r2_point: None } };
+        let place = if sits { Place { context: Context::Ship, tags: vec!["flying"], ..Default::default() } } else { Place { context: Context::Foot, tags: vec!["hands"], ..Default::default() } };
         m.step(100.0 + t, &Input { buttons: down, sticks: [128; 4], ..Default::default() }, place);
         let here = game.ship.as_ref();
         let mut p = hud_.step(100.0 + t, down, &m, true, here.is_some_and(|s| s.missile));

@@ -155,7 +155,11 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         }
     }
 
-    if let Err(e) = give_back(home, |s| notes.say(s)) {
+    // The copy that started this one left the Edge hidden, for the game not to take it in between.
+    let kept = desk::has(desk::AFTER) && home.hidden().is_file();
+    if kept {
+        notes.say("The Edge was kept hidden over the restart.");
+    } else if let Err(e) = give_back(home, |s| notes.say(s)) {
         notes.say(&format!("WARNING: {e}"));
     }
     if let Err(e) = look::set_up(&user) {
@@ -763,8 +767,19 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         }
         // The test's note buttons come first: the game and the strip do not see them.
         let mut seen = input;
+        let chorded = chord.step(pressed_at, &mut seen.buttons);
+        // The button is on the HUD at all times, so a message must never be lost for test mode being off.
+        if matches!(chorded, testing::Act::Start) && test.is_none() && !demo {
+            match new_test(home, the_log(&c), &feeding, &notes) {
+                Ok(session) => {
+                    notes.say("Test mode started by your note.");
+                    test = Some(session);
+                }
+                Err(e) => notes.say(&format!("WARNING: your note could not be kept: {e}")),
+            }
+        }
         if let Some(test) = &mut test {
-            match chord.step(pressed_at, &mut seen.buttons) {
+            match chorded {
                 testing::Act::Start => {
                     let n = test.note(&format!("situation: {told_place}\nhand: {} {}\ngame: {status}\n\n{snap:?}", held.kind.name(), held.class));
                     #[cfg(windows)]
@@ -953,8 +968,8 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         if mapper.place().context == map::Context::Bag && now.context != map::Context::Bag {
             mapper.screen_closed();
         }
-        let now = map::Place { r2_point: step.r2_point, ..now };
-        let told = format!("{} {}", now.context.tag(), now.tags.join(" "));
+        let now = map::Place { r2_point: step.r2_point, vr: held.vr, ..now };
+        let told = format!("{} {}{}", now.context.tag(), now.tags.join(" "), if now.vr { " vr" } else { "" });
         if told != told_place {
             notes.say(&format!("Buttons for: {told}"));
             if let Some(test) = &mut test {
@@ -1296,6 +1311,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         let facts = hud::Facts {
             torch: mapper.torch,
             laser: mapper.laser,
+            theater: held.theater,
             helmet: held.helmet,
             lights: ship.map(|s| s.lights),
             engines: ship.map(|s| !s.engines_off),
@@ -1445,17 +1461,23 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         let rev = test.as_ref().map_or(0, |t| t.chat_rev);
         let (helper_rev, answers) = helper.hud();
         if told_chat != Some((rev, helper_rev, hidden || chat_hidden, editing)) {
+            let news = told_chat.is_none_or(|told| (told.0, told.1) != (rev, helper_rev));
             told_chat = Some((rev, helper_rev, hidden || chat_hidden, editing));
             let said: &[(bool, String)] = test.as_ref().map_or(&[], |t| &t.chat);
-            let picture = if !answers.is_empty() && !(hidden || chat_hidden) {
+            let picture = |scale: f32, editing: bool| if !answers.is_empty() && !(hidden || chat_hidden) {
                 // The helper's talk is the newer one while it has something fresh.
-                Some(draw::chat_with(&fonts, &answers, "AI", window_scale))
+                Some(draw::chat_with(&fonts, &answers, "AI", scale))
             } else if editing && said.is_empty() {
-                Some(draw::chat(&fonts, &[(false, sample("chat"))], window_scale))
+                Some(draw::chat(&fonts, &[(false, sample("chat"))], scale))
             } else {
-                (!said.is_empty() && !(hidden || chat_hidden) || editing).then(|| draw::chat(&fonts, said, window_scale))
+                (!said.is_empty() && !(hidden || chat_hidden) || editing).then(|| draw::chat(&fonts, said, scale))
             };
-            publish(&talk, picture);
+            publish(&talk, picture(window_scale, editing));
+            // In the headset only for as long as it takes to read.
+            if (news || hidden || chat_hidden) && headset.wanted() {
+                let secs = if answers.is_empty() { 30 } else { settings.number("helper.stays") as u64 };
+                headset.talk(picture(1.25 * fonts.look.scale(), false), secs);
+            }
         }
         // Boxes in the headset are drawn at its own scale, whatever the screen is.
         let vr_scale = 1.25 * fonts.look.scale();
@@ -1569,7 +1591,21 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
     tray::remove();
     // Keys let go and the virtual pad gone before Windows may end the program.
     #[cfg(windows)]
-    drop(out);
+    {
+        let goes_on = matches!(&end, End::Again(switches) if !switches.contains(&desk::WAIT));
+        if let Some(h) = out.as_mut().and_then(|o| o.hidden.as_mut()).filter(|_| goes_on) {
+            if let Err(e) = h.by.hand_over(&h.pads) {
+                notes.say(&format!("WARNING: the Edge is seen by other programs until the app is back: {e}"));
+            }
+        }
+        drop(out);
+        // Also what a copy before this one handed over, where this one had no use for it.
+        if !goes_on {
+            if let Err(e) = sc_edge::win::Hider::restore(&home.hidden()) {
+                notes.say(&format!("WARNING: the Edge is still hidden from other programs: {e}. Start the app and quit it again."));
+            }
+        }
+    }
     clips.finish(&settings, &mut |s| notes.say(s));
     STOPPED.store(true, SeqCst);
     Ok(end)
@@ -1855,9 +1891,10 @@ impl Controls {
             let checked = check_hidden(&home.user).map_err(|e| format!("{e} (devices: {})", here.join(", ")))?;
             let _ = std::fs::write(&file, pads.join("\n"));
             notes.say(&format!("Checked: {checked}."));
+            let kept = by.kept;
             hidden = Some(Hidden { by, pads, file, looked: Instant::now() });
             let running = desk::programs();
-            if running.iter().any(|p| p == "starcitizen.exe") {
+            if !kept && running.iter().any(|p| p == "starcitizen.exe") {
                 notes.say("WARNING: Star Citizen was already running, so it may still hold the real Edge. Close the game and start it again.");
             }
             if running.iter().any(|p| p == "steam.exe") {
@@ -1878,7 +1915,7 @@ impl Controls {
             return;
         }
         match h.by.also(&new) {
-            Ok(()) => notes.say("The Edge came back another way and is hidden there too. Should presses count twice now, restart the game once; from the next start on it is hidden beforehand."),
+            Ok(_) => notes.say("The Edge came back another way and is hidden there too. Should presses count twice now, restart the game once; from the next start on it is hidden beforehand."),
             Err(e) => notes.say(&format!("WARNING: the Edge came back another way and could not be hidden there: {e}. Presses may count twice.")),
         }
         h.pads.extend(new);
@@ -1953,6 +1990,10 @@ fn follow(log: &Mutex<Log>, notes: &Notes, set: &str) {
             tail.poll();
             let held = tail.hand.held();
             let mut l = log.lock().unwrap_or_else(|e| e.into_inner());
+            if (l.held.vr, l.held.theater) != (held.vr, held.theater) {
+                notes.say(&format!("Headset: the game's VR is {}{}.", if held.vr { "on" } else { "off" }, if held.theater { ", on its flat screen" } else { "" }));
+                (l.held.vr, l.held.theater) = (held.vr, held.theater);
+            }
             if l.held != held {
                 let late = tail.lag.map_or(String::new(), |s| format!(", read {:.0} ms after the game's time stamp", s * 1000.0));
                 notes.say(&format!("In hand: {} ({}){late}", held.kind.name(), if held.class.is_empty() { "-" } else { &held.class }));

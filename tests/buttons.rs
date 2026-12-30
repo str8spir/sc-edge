@@ -270,6 +270,26 @@ fn a_shot_waits_for_its_point() {
 }
 
 #[test]
+fn vr_has_its_own_two_and_only_there() {
+    for context in [Context::Foot, Context::Ship, Context::Car, Context::Turret, Context::Mobi, Context::Bag, Context::Menu] {
+        let mut r = rig(context);
+        r.down("mute");
+        r.run(0.5);
+        assert_eq!(r.tap("r3").keys, keys(&[]), "{context:?}, no headset");
+        r.place.vr = true;
+        assert_eq!(r.tap("r3").keys, keys(&["num5"]), "{context:?}: recenter");
+        r.down("r3");
+        assert!(r.run(0.3).keys.is_empty(), "{context:?}: not yet either");
+        assert_eq!(r.run(0.5).keys, keys(&["lalt", "num5"]), "{context:?}: theater mode");
+        r.up("r3");
+        assert!(r.run(0.3).pad.buttons == 0, "{context:?}");
+        assert_eq!(r.tap("square").keys, keys(&["lbracket"]), "{context:?}: the others are as ever");
+        r.place.vr = false;
+        assert_eq!(r.tap("r3").keys, keys(&[]), "{context:?}, headset off");
+    }
+}
+
+#[test]
 fn layers() {
     let mut r = rig(Context::Ship);
     r.down("mute");

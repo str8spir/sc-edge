@@ -29,7 +29,7 @@ fn main() {
     for n in 0..(end * 30.0) as usize {
         let t = 1.0 + n as f64 / 30.0;
         let down = hands.iter().filter(|h| (h.1..h.2).contains(&(t - 1.0))).fold(0, |a, h| a | bit(h.0));
-        let place = if ship { Place { context: Context::Ship, tags: vec!["flying"], r2_point: None } } else { Place { context: Context::Foot, tags: vec!["weapon"], r2_point: None } };
+        let place = if ship { Place { context: Context::Ship, tags: vec!["flying"], ..Default::default() } } else { Place { context: Context::Foot, tags: vec!["weapon"], ..Default::default() } };
         m.step(t, &Input { buttons: down, sticks: [128; 4], ..Default::default() }, place);
         let mut p = screen.step(t, down, &m, true, false);
         let mut facts = hud::Facts { torch: true, helmet: Some(true), lights: Some(true), engines: Some(true), guns: Some(true), shields: Some(true), decoys: Some(24), noise: Some(4), gear: Some(false), lit: true, wings: Some(true), doors: Some(false), ..Default::default() };

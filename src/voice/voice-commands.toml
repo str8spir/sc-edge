@@ -185,3 +185,19 @@ say = ["reject", "decline"]
 do = "key:rbracket"
 game = "default/notification_decline"
 in = ["foot", "eva", "ship", "seated", "car", "turret"]
+
+[[command]]
+id = "recenter"
+t = "Recenter VR"
+say = ["center view", "reset view"]
+do = "key:num5"
+game = "player_input_optical_tracking/hmd_recenter"
+in = ["vr"]
+
+[[command]]
+id = "theater"
+t = "Theater mode"
+say = ["theater mode"]
+do = "key:lalt+num5"
+game = "player_input_optical_tracking/hmd_theater_mode_toggle"
+in = ["vr"]

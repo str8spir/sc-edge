@@ -71,7 +71,7 @@ impl Play {
         }
         // The camera's own two.
         in_mobi.extend([key("f4").unwrap(), key("z").unwrap()]);
-        let place = Place { context, tags: tags(context)[0].to_vec(), ..Place::default() };
+        let place = Place { context, tags: tags(context)[0].to_vec(), vr: seed % 2 == 1, ..Place::default() };
         Play { m: Mapper::new(binds), t: 10.0, input: Input::default(), place, out: Out::default(), since: Vec::new(), in_mobi, seed }
     }
 
@@ -343,6 +343,7 @@ fn places() -> Vec<Place> {
             all.push(Place { context: c, tags: t.to_vec(), ..Place::default() });
         }
         all.push(Place { context: c, ..Place::default() });
+        all.push(Place { context: c, vr: true, ..Place::default() });
     }
     for c in [Context::Foot, Context::Eva] {
         all.push(Place { context: c, tags: vec!["weapon", "aiming"], ..Place::default() });

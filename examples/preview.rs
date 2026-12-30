@@ -53,7 +53,7 @@ fn main() {
         let mut m = Mapper::new(map::read(map::OWN).unwrap());
         let mut hud = Hud::default();
         let mut input = Input { buttons: if held.starts_with("ps-") || ["advcam", "swipe", "setup", "options-menu", "locked"].contains(&held) { 0 } else if held.is_empty() { 0 } else { bit(held) }, sticks: [128; 4], ..Input::default() };
-        let place = Place { context, tags: tags.to_vec(), r2_point: None };
+        let place = Place { context, tags: tags.to_vec(), vr: args.iter().any(|a| a == "vr"), ..Place::default() };
         if held == "advcam" {
             m.step(0.1, &input, place.clone());
             m.sheet = map::Sheet::AdvCam;
@@ -82,8 +82,8 @@ fn main() {
             m.step(t, &input, place.clone());
             panel = hud.step(t, input.buttons, &m, true, false);
         }
-        let mut facts = sc_edge::hud::Facts { torch: true, helmet: Some(true), lights: Some(true), engines: Some(true), guns: Some(false), shields: Some(true), decoys: Some(24), noise: Some(4), gear: Some(false), vtol: Some(true), decoupled: Some(false), lit: true, wings: Some(true), doors: Some(false), ..Default::default() };
         let say = |w: &str| args.iter().any(|a| a == w);
+        let mut facts = sc_edge::hud::Facts { torch: true, theater: say("vr"), helmet: Some(true), lights: Some(true), engines: Some(true), guns: Some(false), shields: Some(true), decoys: Some(24), noise: Some(4), gear: Some(false), vtol: Some(true), decoupled: Some(false), lit: true, wings: Some(true), doors: Some(false), ..Default::default() };
         if context == Context::Foot && tags.contains(&"weapon") && held.is_empty() {
             (facts.low, facts.medgun) = (true, true);
         }

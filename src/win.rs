@@ -179,6 +179,10 @@ pub struct Hider {
     /// An older HidHide: the pad went into its lasting list, noted here until it is taken out again.
     lasting: Vec<String>,
     note: PathBuf,
+    /// The pad was still hidden by the copy that started this one, all the way until now.
+    pub kept: bool,
+    /// The next copy sees to it.
+    over: bool,
 }
 
 impl Hider {
@@ -230,7 +234,7 @@ impl Hider {
         if device == INVALID_HANDLE_VALUE {
             return Err(format!("HidHide does not answer ({}). Close its settings window if it is open", std::io::Error::last_os_error()));
         }
-        Ok(Hider { device, was_on: false, hidden: false, lasting: Vec::new(), note: PathBuf::new() })
+        Ok(Hider { device, was_on: false, hidden: false, lasting: Vec::new(), note: PathBuf::new(), kept: false, over: false })
     }
 
     fn error(what: &str) -> String {
@@ -249,13 +253,25 @@ impl Hider {
         Ok(())
     }
 
+    /// The pads in the lasting list, and whether HidHide was on before.
+    fn read(note: &Path) -> Option<(Vec<String>, bool)> {
+        let text = std::fs::read_to_string(note).ok()?;
+        let mut lines = text.lines();
+        let (first, was) = (lines.next()?, lines.next()?);
+        Some((std::iter::once(first).chain(lines).filter(|l| !l.is_empty()).map(str::to_owned).collect(), was == "on"))
+    }
+
+    fn write(&self) -> Result<(), String> {
+        let was = if self.was_on { "on" } else { "off" };
+        let more: String = self.lasting.iter().skip(1).map(|i| format!("{i}\n")).collect();
+        let first = self.lasting.first().map_or("", String::as_str);
+        std::fs::write(&self.note, format!("{first}\n{was}\n{more}")).map_err(|e| format!("{} cannot be written: {e}", self.note.display()))
+    }
+
     /// Undoes what a run that ended without tidying up left behind. True if there was something.
     pub fn restore(note: &Path) -> Result<bool, String> {
-        let Ok(text) = std::fs::read_to_string(note) else { return Ok(false) };
-        let mut lines = text.lines();
-        let (Some(first), Some(was)) = (lines.next(), lines.next()) else { return Ok(false) };
-        let all: Vec<String> = std::iter::once(first).chain(lines).filter(|l| !l.is_empty()).map(str::to_owned).collect();
-        Self::open()?.take_out(&all, note, was == "on")?;
+        let Some((all, was_on)) = Self::read(note) else { return Ok(false) };
+        Self::open()?.take_out(&all, note, was_on)?;
         Ok(true)
     }
 
@@ -273,21 +289,46 @@ impl Hider {
             allowed.push(own);
             h.call(SET_WHITELIST, &Self::multi(&allowed), &mut []).ok_or_else(|| Self::error("HidHide did not take this program into its list"))?;
         }
-        h.was_on = h.switch(GET_ACTIVE).ok_or_else(|| Self::error("HidHide did not say whether it is on"))?;
-        h.also(instances)?;
+        let on = h.switch(GET_ACTIVE).ok_or_else(|| Self::error("HidHide did not say whether it is on"))?;
+        h.was_on = on;
+        // Handed over by the copy before: what it put into the lasting list is ours now, and so is what was before it.
+        if let Some((lasting, was_on)) = Self::read(note) {
+            (h.lasting, h.was_on, h.kept) = (lasting, was_on, on);
+        }
+        let session = h.also(instances)?;
         h.hidden = true;
-        if !h.was_on {
+        if !on {
             h.call(SET_ACTIVE, &[1], &mut []).ok_or_else(|| Self::error("HidHide could not be switched on"))?;
+        }
+        // Hidden for this run from here on, so the lasting list is not needed any more. HidHide itself stays on.
+        if session {
+            let lasting = std::mem::take(&mut h.lasting);
+            if note.exists() {
+                h.take_out(&lasting, note, true)?;
+            }
         }
         Ok(h)
     }
 
-    /// Hides more of them.
-    pub fn also(&mut self, instances: &[String]) -> Result<(), String> {
-        // Newer versions can hide a pad for just as long as this program lives.
+    /// For a restart: the pads stay hidden after this copy has ended, until the next one takes over. A game that runs
+    /// would else take the real pad in the moment between the two.
+    pub fn hand_over(&mut self, instances: &[String]) -> Result<(), String> {
+        self.last(instances)?;
+        self.write()?;
+        self.over = true;
+        Ok(())
+    }
+
+    /// Hides more of them. True where they are hidden for just as long as this program lives, which newer versions can.
+    pub fn also(&mut self, instances: &[String]) -> Result<bool, String> {
         if self.call(ADD_SESSION, &Self::multi(instances), &mut []).is_some() {
-            return Ok(());
+            return Ok(true);
         }
+        self.last(instances).map(|()| false)
+    }
+
+    /// Hides them for good, until they are taken out again.
+    fn last(&mut self, instances: &[String]) -> Result<(), String> {
         let mut list = self.list(GET_BLACKLIST).ok_or_else(|| Self::error("HidHide did not give its device list"))?;
         // One already there was put there by you; it stays.
         let new: Vec<String> = instances.iter().filter(|i| !list.iter().any(|d| d.eq_ignore_ascii_case(i))).cloned().collect();
@@ -297,9 +338,7 @@ impl Hider {
         list.extend(new.iter().cloned());
         self.lasting.extend(new);
         // Noted first, so that it can be undone even after a crash.
-        let was = if self.was_on { "on" } else { "off" };
-        let more: String = self.lasting[1..].iter().map(|i| format!("{i}\n")).collect();
-        std::fs::write(&self.note, format!("{}\n{was}\n{more}", self.lasting[0])).map_err(|e| format!("{} cannot be written: {e}", self.note.display()))?;
+        self.write()?;
         self.call(SET_BLACKLIST, &Self::multi(&list), &mut []).ok_or_else(|| Self::error("HidHide did not take the pad into its list"))?;
         Ok(())
     }
@@ -307,7 +346,8 @@ impl Hider {
 
 impl Drop for Hider {
     fn drop(&mut self) {
-        if !self.lasting.is_empty() {
+        if self.over {
+        } else if !self.lasting.is_empty() {
             let _ = self.take_out(&self.lasting, &self.note, self.was_on);
         } else if self.hidden && !self.was_on {
             // A pad hidden for this run comes back by itself; the main switch is put back here.

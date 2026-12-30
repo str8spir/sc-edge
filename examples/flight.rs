@@ -45,7 +45,7 @@ fn main() {
         let t = n as f64 / 30.0;
         let down = hands.iter().filter(|h| (h.1..h.2).contains(&t)).fold(0, |a, h| a | bit(h.0));
         let ship = ship(t);
-        let place = Place { context: Context::Ship, tags: vec![if ship.landed { "landed" } else { "flying" }], r2_point: None };
+        let place = Place { context: Context::Ship, tags: vec![if ship.landed { "landed" } else { "flying" }], ..Default::default() };
         m.step(t, &Input { buttons: down, sticks: [128; 4], ..Default::default() }, place);
         let mut p = screen.step(t, down, &m, true, false);
         let approach = landing.step(t, Some(&ship));
