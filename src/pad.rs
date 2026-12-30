@@ -206,6 +206,8 @@ pub trait Pad {
     }
 }
 
+#[cfg(any(windows, test))]
+mod outbox;
 #[cfg(windows)]
 mod own;
 

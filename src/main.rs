@@ -56,7 +56,7 @@ fn main() {
         }
         return;
     }
-    if desk::has("--clip-test") {
+    if desk::has(sc_edge::clips::TRY) {
         sc_edge::clips::trial(&home);
         return;
     }
@@ -88,7 +88,7 @@ fn main() {
 #[cfg(windows)]
 fn alone() -> bool {
     let after = desk::has(desk::AFTER);
-    let until = Instant::now() + Duration::from_secs(if after { 15 } else { 3 });
+    let until = Instant::now() + Duration::from_secs(if after { sc_edge::clips::FINISH + 15 } else { 3 });
     loop {
         if sc_edge::win::only_one() {
             return true;
@@ -1570,6 +1570,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
     // Keys let go and the virtual pad gone before Windows may end the program.
     #[cfg(windows)]
     drop(out);
+    clips.finish(&settings, &mut |s| notes.say(s));
     STOPPED.store(true, SeqCst);
     Ok(end)
 }

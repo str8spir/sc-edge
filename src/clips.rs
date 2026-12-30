@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::Instant;
 
 use serde_json::json;
@@ -22,6 +22,10 @@ const BACK: f64 = 30.0;
 #[cfg(windows)]
 const PART: f64 = 10.0;
 const SAID: f64 = 4.0;
+/// How many seconds a file may take to be finished when the app ends. It is a matter of one or two.
+pub const FINISH: u64 = 120;
+/// The switch that tries the recorder.
+pub const TRY: &str = "--clip-test";
 /// Presses remembered, enough for the longest clip anyone cuts by hand.
 const PRESSES: usize = 20_000;
 
@@ -52,6 +56,8 @@ pub enum Ask {
     Stop,
     /// Make a clip of the last half minute.
     Save,
+    /// The app ends: close what is open, finish what is being saved, and nothing more.
+    End,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -275,11 +281,7 @@ impl Clips {
                 Told::Idle => self.now = Now::Off,
                 Told::Saved(path, began, long, words) => {
                     let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-                    if s.flag("clips.presses") {
-                        if let Err(e) = std::fs::write(path.with_extension("txt"), self.list(&name, began, long)) {
-                            note(&format!("Clips: the list of presses could not be written: {e}"));
-                        }
-                    }
+                    self.write_list(s, &path, began, long, note);
                     self.say(t, format!("Clip saved, {long:.0} s"));
                     note(&format!("Clip saved: {name}, {words}"));
                     (step.tick, self.listed) = (true, f64::MIN);
@@ -298,6 +300,15 @@ impl Clips {
             (self.listed, self.files) = (t, listed(&self.folder));
         }
         step
+    }
+
+    fn write_list(&self, s: &Settings, path: &Path, began: Instant, long: f64, note: &mut dyn FnMut(&str)) {
+        if s.flag("clips.presses") {
+            let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            if let Err(e) = std::fs::write(path.with_extension("txt"), self.list(&name, began, long)) {
+                note(&format!("Clips: the list of presses could not be written: {e}"));
+            }
+        }
     }
 
     fn list(&self, name: &str, began: Instant, long: f64) -> String {
@@ -336,18 +347,28 @@ impl Clips {
         json!({ "now": now, "mark": self.mark(t), "said": self.said(t), "folder": self.folder.display().to_string(), "files": self.files })
     }
 
-    /// Ends what is under way and waits for the file, as without its end no player can read it.
+    /// Has what is under way ended. `finish` waits for it.
     pub fn end(&mut self) {
+        if let Some((to, _)) = &self.line {
+            let _ = to.send(Ask::End);
+        }
+    }
+
+    /// Waits for the files, as without its end no player can read one.
+    pub fn finish(&mut self, s: &Settings, note: &mut dyn FnMut(&str)) {
         let Some((to, from)) = self.line.take() else { return };
-        let recording = matches!(self.now, Now::Recording(_));
-        let _ = to.send(Ask::Keep(None));
-        let _ = to.send(Ask::Stop);
         drop(to);
-        let until = Instant::now() + std::time::Duration::from_secs(5);
-        while recording {
+        let until = Instant::now() + std::time::Duration::from_secs(FINISH);
+        loop {
             match from.recv_timeout(until.saturating_duration_since(Instant::now())) {
-                Ok(Told::Saved(..) | Told::Lost(_)) | Err(_) => break,
+                Ok(Told::Saved(path, began, long, words)) => {
+                    self.write_list(s, &path, began, long, note);
+                    note(&format!("Clip saved: {}, {words}", path.display()));
+                }
+                Ok(Told::Failed(why) | Told::Lost(why)) => note(&format!("WARNING: no clip: {why}")),
                 Ok(_) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) => return note("WARNING: the clip was not finished in time and may not play."),
             }
         }
     }
@@ -447,7 +468,11 @@ mod here {
     struct Camera {
         set: Set,
         eyes: Eyes,
+        /// None without a playback device, and since when.
         ears: Option<Ears>,
+        deaf: Instant,
+        /// The files have sound: all or none, as only like ones can be put together.
+        sound: bool,
         film: Film,
         heard: Vec<u8>,
     }
@@ -460,22 +485,25 @@ mod here {
             // Without a playback device the clip is silent.
             let ears = if set.sound { Ears::open().ok() } else { None };
             let film = Film::open(path, &eyes, &set, ears.is_some())?;
-            Ok(Camera { set, eyes, ears, film, heard: Vec::new() })
+            Ok(Camera { set, eyes, sound: ears.is_some(), ears, deaf: Instant::now(), film, heard: Vec::new() })
         }
 
         /// One turn: a picture if there is one, and the sound.
         fn turn(&mut self) -> windows::core::Result<()> {
             let new = self.eyes.look(Duration::from_millis(5))?;
             self.film.picture(&mut self.eyes, new, self.set.fps)?;
-            if let Some(ears) = &self.ears {
-                ears.listen(&mut self.heard)?;
+            // A headset pulled out is no reason to stop: silence, until there is something to listen to again.
+            if self.ears.as_ref().is_some_and(|e| e.listen(&mut self.heard).is_err()) {
+                (self.ears, self.deaf) = (None, Instant::now());
+            } else if self.sound && self.ears.is_none() && self.deaf.elapsed() > Duration::from_secs(2) {
+                (self.ears, self.deaf) = (Ears::open().ok(), Instant::now());
             }
             self.film.sound(&mut self.heard)
         }
 
         /// Goes on in a new file and gives back the one so far.
         fn next(&mut self, path: &Path) -> windows::core::Result<Film> {
-            let film = Film::open(path, &self.eyes, &self.set, self.ears.is_some())?;
+            let film = Film::open(path, &self.eyes, &self.set, self.sound)?;
             Ok(std::mem::replace(&mut self.film, film))
         }
     }
@@ -493,7 +521,7 @@ mod here {
             let _ = tell.send(Told::Failed(format!("Windows' video part did not start: {e}")));
             return;
         }
-        let parts = std::env::temp_dir().join("sc-edge-clips");
+        let parts = std::env::temp_dir().join(if crate::desk::has(TRY) { "sc-edge-clip-test" } else { "sc-edge-clips" });
         // Left over from a run that was cut off.
         for old in crate::home::named(&parts, ".mp4") {
             let _ = std::fs::remove_file(old);
@@ -503,6 +531,7 @@ mod here {
         };
         let (mut keep, mut camera, mut recording) = (None::<Set>, None::<Camera>, false);
         let mut kept: VecDeque<Arc<Part>> = VecDeque::new();
+        let mut saving: Vec<JoinHandle<()>> = Vec::new();
         let mut count = 0u32;
         let mut part = || {
             count += 1;
@@ -518,6 +547,8 @@ mod here {
                         (camera, kept) = (None, VecDeque::new());
                     }
                 }
+                // One already: a second press came while the first was still being seen to.
+                Ok(Ask::Record(_)) if recording => {}
                 Ok(Ask::Record(set)) => {
                     (camera, kept) = (None, VecDeque::new());
                     let path = folder.join(format!("{}.mp4", crate::home::stamp()));
@@ -553,7 +584,8 @@ mod here {
                         let from = Instant::now() - Duration::from_secs_f64(BACK);
                         let these: Vec<Arc<Part>> = kept.iter().filter(|p| p.ended > from).cloned().collect();
                         let (tell, folder) = (tell.clone(), folder.clone());
-                        std::thread::spawn(move || {
+                        saving.retain(|s| !s.is_finished());
+                        saving.push(std::thread::spawn(move || {
                             let Some(began) = these.first().map(|p| p.began) else { return };
                             these.iter().for_each(|p| p.wait());
                             let path = folder.join(format!("{} (last 30 s).mp4", crate::home::stamp()));
@@ -566,11 +598,22 @@ mod here {
                                     let _ = tell.send(Told::Lost(format!("the parts could not be put together: {e}")));
                                 }
                             }
-                        });
+                        }));
                     }
                 }
-                Ok(_) | Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                Err(_) => return,
+                Ok(Ask::End) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    if let Some(c) = camera.take().filter(|_| recording) {
+                        let (began, long) = (c.film.began, c.film.long());
+                        match c.film.close() {
+                            // Not read back, which would take its time.
+                            Ok(path) => drop(tell.send(Told::Saved(path, began, long, format!("{long:.1} s, ended with the app")))),
+                            Err(e) => failed(e),
+                        }
+                    }
+                    saving.into_iter().for_each(|s| drop(s.join()));
+                    return;
+                }
+                Ok(_) | Err(_) => {}
             }
             if camera.is_none() && !recording {
                 if let Some(set) = keep {
@@ -640,6 +683,39 @@ mod tests {
         (Settings::open(&crate::home::pages(Path::new("")), &dir.join("settings"), |e| panic!("{e}")), dir)
     }
 
+    #[test]
+    fn quitting_in_the_middle_keeps_the_clip_and_its_list() {
+        let (s, dir) = settings("quit");
+        // Takes its time over the end, as a long film does.
+        fn slow(asks: Receiver<Ask>, told: Sender<Told>, folder: PathBuf) {
+            let began = Instant::now();
+            for ask in asks {
+                match ask {
+                    Ask::Record(_) => told.send(Told::Recording).unwrap(),
+                    Ask::End => {
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                        let path = folder.join("q.mp4");
+                        std::fs::write(&path, "film").unwrap();
+                        return told.send(Told::Saved(path, began, 9.0, "9 s".into())).unwrap();
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut c = Clips::with(dir.clone(), slow);
+        let mut said = Vec::new();
+        c.step(0.0, &s, false, [true, false], true, &mut |_| {});
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        c.step(0.1, &s, false, [false; 2], true, &mut |_| {});
+        assert!(c.filming());
+        c.pressed("Circle".into(), "pad B".into());
+        c.end();
+        c.finish(&s, &mut |w| said.push(w.to_owned()));
+        assert!(std::fs::read_to_string(dir.join("q.txt")).unwrap().contains("\tCircle\tpad B"), "{said:?}");
+        assert!(said[0].starts_with("Clip saved") && said.len() == 1, "{said:?}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// Does at once what it is asked, and writes a file for each clip.
     fn stand_in(asks: Receiver<Ask>, told: Sender<Told>, folder: PathBuf) {
         let mut keep = false;
@@ -651,6 +727,7 @@ mod tests {
                     told.send(if keep { Told::Keeping } else { Told::Idle })
                 }
                 Ask::Record(_) => told.send(Told::Recording),
+                Ask::End => return,
                 Ask::Stop | Ask::Save => {
                     let path = folder.join(if ask == Ask::Save { "b (last 30 s).mp4" } else { "a.mp4" });
                     std::fs::write(&path, "film").unwrap();
@@ -701,6 +778,7 @@ mod tests {
         assert_eq!(c.status(at)["files"][0]["name"], "b (last 30 s).mp4");
         assert!(log.iter().any(|l| l.starts_with("Clip saved: a.mp4")), "{log:?}");
         c.end();
+        c.finish(&s, &mut |w| panic!("{w}"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

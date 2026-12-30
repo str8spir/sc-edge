@@ -1,6 +1,11 @@
 # Changelog
 
 ```
+NEW IN 0.28.1
+- Clips: pulling out the headset no longer ends a recording; it goes on, silent until there is sound again. Quitting while
+  one runs finishes the file and its list of presses, however long that takes. Pressing twice in a hurry loses nothing.
+- The controller: when the radio stalls, the last word, such as motors off, is the one that gets through.
+
 NEW IN 0.28.0
 One program
 - Everything is inside sc-edge.exe: no folders beside it, no .cmd files, no black window. What is yours lies in

@@ -3,7 +3,7 @@
 //! turns every other program away, whether HidHide lets it through or not.
 
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,9 +13,10 @@ use windows_sys::Win32::Storage::FileSystem::{CreateFileW, ReadFile, WriteFile, 
 use windows_sys::Win32::System::Threading::{CreateEventW, GetCurrentThread, SetThreadPriority, WaitForSingleObject, THREAD_PRIORITY_HIGHEST};
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
-/// Reports Windows keeps for us, and ones on their way out, at most. A pad that takes none loses the oldest feel, not a press.
+use super::outbox::Outbox;
+
+/// Reports Windows keeps for us, at most.
 const KEEP: u32 = 512;
-const OUT: usize = 12;
 
 /// A Windows handle, closed with its last owner.
 struct Handle(HANDLE);
@@ -33,7 +34,7 @@ pub struct Own {
     device: Arc<Handle>,
     ended: Arc<AtomicBool>,
     from: Receiver<Vec<u8>>,
-    to: SyncSender<Vec<u8>>,
+    to: Arc<Outbox>,
     pub alone: bool,
 }
 
@@ -69,7 +70,7 @@ impl Own {
         }
         let ended = Arc::new(AtomicBool::new(false));
         let (say, from) = std::sync::mpsc::channel();
-        let (to, told) = std::sync::mpsc::sync_channel::<Vec<u8>>(OUT);
+        let to = Arc::new(Outbox::default());
         {
             let (device, ended) = (device.clone(), ended.clone());
             std::thread::spawn(move || {
@@ -88,12 +89,12 @@ impl Own {
             });
         }
         {
-            let (device, ended) = (device.clone(), ended.clone());
+            let (device, ended, told) = (device.clone(), ended.clone(), to.clone());
             std::thread::spawn(move || {
                 let Some(mut turn) = Turn::new() else { return };
                 // Windows wants every report as long as the longest.
                 let long = usize::from(caps.OutputReportByteLength);
-                while let Ok(mut r) = told.recv() {
+                while let Some(mut r) = told.take() {
                     if ended.load(SeqCst) {
                         break;
                     }
@@ -114,17 +115,16 @@ impl Own {
         }
     }
 
-    /// Never waits. A report there is no room for is left out: the next one says all of it again.
+    /// Never waits.
     pub fn write(&self, r: &[u8]) {
-        let _ = self.to.try_send(r.to_vec());
+        self.to.put(r);
     }
 }
 
 impl Drop for Own {
     fn drop(&mut self) {
         // What is still to be said, such as letting go of the motors, gets a moment.
-        let to = std::mem::replace(&mut self.to, std::sync::mpsc::sync_channel(1).0);
-        drop(to);
+        self.to.close();
         std::thread::sleep(Duration::from_millis(60));
         self.ended.store(true, SeqCst);
         // SAFETY: ends the read that is waiting; its thread still owns the buffer and sees the end.
