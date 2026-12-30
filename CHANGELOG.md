@@ -1,6 +1,11 @@
 # Changelog
 
 ```
+NEW IN 0.27.4
+- A missile while you hold L1 or R1: the red light could stand on a button that does something else there, such as guns
+  off. Now it says "Missile! Let go for decoys" instead.
+- The inventory or the map opened from the pilot's seat no longer makes the ship's start play again.
+
 NEW IN 0.27.3
 Four things the HUD does by itself. "Show a missile, three hits and a ship's start" on page HUD plays three of them.
 - Red alert: with a missile on its way everything else fades and the button for decoys stands large in its place, with

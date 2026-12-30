@@ -342,8 +342,14 @@ fn ship_state(panel: &mut Panel, f: &Facts) {
             let found: Vec<Chip> = panel.chips.iter().filter(|c| counters(c)).cloned().collect();
             panel.pops.extend(found);
         }
-        panel.glow = Some((panel.pops.iter().find(|c| counters(c)).map_or(buttons::bit("square"), |c| c.buttons), [255, 70, 70]));
-        panel.beat = f.lit;
+        match panel.pops.iter().find(|c| counters(c)) {
+            Some(c) => (panel.glow, panel.beat) = (Some((c.buttons, [255, 70, 70])), f.lit),
+            // In a held layer or a menu that button does something else: guns off, for one.
+            None => {
+                let layer = panel.held & (buttons::bit("l1") | buttons::bit("r1")) != 0;
+                panel.pops.push(Chip::new(0, "", if layer { "Missile! Let go for decoys" } else { "Missile!" }));
+            }
+        }
     }
     let Some(nav) = f.nav else { return };
     // In NAV the trigger has no job until the drive would take it.
@@ -776,6 +782,21 @@ mod item_tests {
         mark(&mut p, &Facts { low: true, notice: Some((helmet, "Helmet off: no air".into())), ..Facts::default() });
         assert_eq!(p.pops.len(), 2);
         assert_eq!(p.glow.unwrap().0 & helmet, helmet);
+    }
+
+    #[test]
+    fn a_missile_never_points_at_a_button_that_does_something_else() {
+        let missile = Facts { missile: true, clears: true, lit: true, nav: Some(false), decoys: Some(24), ..Facts::default() };
+        let mut p = panel("MISSILE", &[("square", "decoy"), ("circle", "decouple")]);
+        mark(&mut p, &missile);
+        assert!(p.alarm && p.glow.is_some_and(|g| g.0 == buttons::bit("square")));
+        // R1 held: Square switches the guns there.
+        let mut p = Panel { held: buttons::bit("r1"), ..panel("POWER", &[("square", "guns on / off"), ("circle", "shields on / off")]) };
+        mark(&mut p, &missile);
+        assert_eq!((p.alarm, p.glow, p.pops[0].label.as_str()), (false, None, "Missile! Let go for decoys"));
+        let mut p = panel("OPTIONS", &[("square", "right click")]);
+        mark(&mut p, &missile);
+        assert_eq!((p.glow, p.pops[0].label.as_str()), (None, "Missile!"));
     }
 
     #[test]

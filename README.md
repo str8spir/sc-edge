@@ -15,9 +15,9 @@
 
 **[Watch the full video (about 3 minutes, no sound)](docs/video/sc-edge-montage.mp4)** (made before 0.27.3)
 
-**New in 0.27.3, not yet tried on Windows or in the game:** nine HUD designs, a HUD you can take apart, red alert, a ship start-up check, check lists, landing by feel and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
+**New in 0.27.4, not yet tried on Windows or in the game:** nine HUD designs, a HUD you can take apart, red alert, a ship start-up check, check lists, landing by feel and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
 
-[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0273) · [Build](#build)
+[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0274) · [Build](#build)
 
 ## The story
 
@@ -230,7 +230,7 @@ voice, downloads NVIDIA's Parakeet model (CC BY 4.0) and sherpa-onnx (about 680 
 Cross-building from Linux: add `--target x86_64-pc-windows-gnu` (needs `mingw-w64`).
 `cargo run --example preview <existing folder>` draws the HUD pictures without the game.
 
-## How to use it (version 0.27.3)
+## How to use it (version 0.27.4)
 
 ### Before the first start
 

@@ -35,6 +35,11 @@ pub struct Seat {
 }
 
 impl Seat {
+    /// Whether you were at the controls last time: a screen opened from there is no getting up.
+    pub fn sitting(&self) -> bool {
+        self.sitting
+    }
+
     /// `sitting`: at a ship's controls; what is known of the ship may come a little later.
     pub fn step(&mut self, t: f64, sitting: bool, ship: Option<&Ship>) -> Option<Boot> {
         let name = || ship.map(|s| s.name.clone()).unwrap_or_default();

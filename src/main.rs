@@ -1106,6 +1106,12 @@ fn run() -> Result<(), String> {
         let l1 = sc_edge::buttons::bit("l1");
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
         let (contract_line, news) = contract.step(t, tracked.as_ref().filter(|_| snap.is_some()), panel.held & l1 != 0, now);
+        // The inventory or the map opened from the seat is no getting up.
+        let at_controls = match mapper.place().context {
+            map::Context::Ship => true,
+            map::Context::Bag | map::Context::Mobi => seated.sitting() && !step.layer.on_foot(),
+            _ => false,
+        };
         let facts = hud::Facts {
             torch: mapper.torch,
             laser: mapper.laser,
@@ -1155,7 +1161,7 @@ fn run() -> Result<(), String> {
             gear_up: if approach.is_some_and(|a| a.gear_up && a.height < 100.0) { key("gear") } else { 0 },
             contract: contract_line.filter(|_| settings.flag("hud.contract")),
             steps: list.as_ref().map(|l| hud::Steps::of(l, &mapper)),
-            boot: seated.step(t, snap.is_some() && mapper.place().context == map::Context::Ship, ship).filter(|_| settings.flag("hud.boot")),
+            boot: seated.step(t, snap.is_some() && at_controls, ship).filter(|_| settings.flag("hud.boot")),
             hurt: Some(hurt.step(t, snap.as_ref(), step.layer.on_foot())).filter(|_| settings.flag("hud.hits")).unwrap_or_default(),
             clears: settings.flag("hud.alarm"),
         };
