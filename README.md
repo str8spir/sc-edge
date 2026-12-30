@@ -176,6 +176,7 @@ One person plays with it on one PC. **(new)** marks what has not been tried in t
 
 - **Bring your own AI.** It is off until you pick one on page AI helper: Claude, ChatGPT, Gemini, Ollama, LM Studio, or anything that talks like OpenAI's chat completions.
 - Claude, ChatGPT and Gemini need your own API key, billed by them apart from any chat subscription. Ollama and LM Studio run on your PC.
+- Bring your own key, and mind your provider's terms: they set who may use the service and where. If a Gemini key gives errors, switch off "It may look things up on the web" on page AI helper.
 - In the game, Mute + D-pad left asks about what is on the screen; hold it to say your question.
 
 ### Make it yours
