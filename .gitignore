@@ -1,0 +1,15 @@
+target/
+target-win/
+dist/
+# never commit: your passphrase, logs, recordings, certificates, DLLs
+sc-edge.toml
+sc-user/
+test/
+*.jsonl
+sc-edge.log
+*.dll
+*.exe
+*.crt
+*.key
+!tests/dbox/test.crt
+!tests/dbox/test.key

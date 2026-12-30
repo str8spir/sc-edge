@@ -1,0 +1,287 @@
+# Extends the settings app's haptics page: add these sections after its strength sliders.
+id = "haptics"
+title = "Haptics"
+order = 20
+
+[[section]]
+title = "Trigger bump"
+help = "Where the trigger gives way. Negative is sooner."
+[[section.control]]
+key = "bump"
+type = "slider"
+label = "Bump position"
+default = 0
+min = -3
+max = 3
+step = 1
+
+[[section]]
+title = "Feet"
+[[section.control]]
+key = "walk"
+type = "slider"
+label = "Walking"
+default = 100
+min = 0
+max = 200
+step = 5
+unit = "%"
+test = "feet"
+[[section.control]]
+key = "run"
+type = "slider"
+label = "Running"
+default = 100
+min = 0
+max = 200
+step = 5
+unit = "%"
+[[section.control]]
+key = "jump"
+type = "slider"
+label = "Jump"
+default = 100
+min = 0
+max = 200
+step = 5
+unit = "%"
+[[section.control]]
+key = "land"
+type = "slider"
+label = "Landing"
+default = 100
+min = 0
+max = 200
+step = 5
+unit = "%"
+[[section.control]]
+key = "grip"
+type = "choice"
+label = "Which grip"
+default = "alternate"
+options = ["alternate", "both", "left", "right"]
+[[section.control]]
+key = "step_length"
+type = "slider"
+label = "Length of a step"
+default = 35
+min = 15
+max = 90
+step = 5
+unit = "ms"
+
+[[section]]
+title = "Sync"
+help = "Delay makes a feel later. Lead plays ahead of a steady rhythm (auto fire, running)."
+[[section.control]]
+key = "delay_shots"
+type = "slider"
+label = "Delay shots"
+default = 0
+min = 0
+max = 300
+step = 5
+unit = "ms"
+[[section.control]]
+key = "delay_steps"
+type = "slider"
+label = "Delay steps"
+default = 0
+min = 0
+max = 300
+step = 5
+unit = "ms"
+[[section.control]]
+key = "lead"
+type = "toggle"
+label = "Lead"
+default = false
+[[section.control]]
+key = "lead_ms"
+type = "slider"
+label = "How far ahead"
+default = 40
+min = 10
+max = 200
+step = 5
+unit = "ms"
+
+[[section]]
+title = "Learn a weapon"
+help = "Press start, use one weapon, press stop."
+[[section.control]]
+key = "learn_start"
+type = "button"
+label = "Start learning"
+[[section.control]]
+key = "learn_stop"
+type = "button"
+label = "Stop and save draft"
+
+[[section]]
+title = "Lights"
+
+[[section.control]]
+key = "lamps"
+type = "toggle"
+label = "Small lights under the touchpad: shields, or health on foot"
+help = "Five lights when full, one when nearly gone."
+default = true
+
+[[section]]
+title = "Finer haptics"
+help = "Over Bluetooth only, and new. While it is on, it takes the place of the ordinary rumble."
+[[section.control]]
+key = "fine"
+type = "toggle"
+label = "Finer haptics"
+help = "Switch it on, then press Test. If you feel no hits, switch it off again: the ordinary rumble comes back."
+default = false
+test = "Shield hit: left, right, back"
+[[section.control]]
+key = "speaker"
+type = "toggle"
+label = "Controller speaker (needs finer haptics)"
+default = false
+[[section.control]]
+key = "speaker_volume"
+type = "slider"
+label = "Speaker volume"
+default = 60
+min = 0
+max = 100
+step = 5
+unit = "%"
+
+[[table]]
+key = "weapon"
+title = "Per hand weapon"
+rows = "weapons"
+test = "weapon"
+[[table.control]]
+key = "strength"
+type = "slider"
+label = "Grips"
+default = 100
+min = 0
+max = 200
+unit = "%"
+[[table.control]]
+key = "trigger"
+type = "slider"
+label = "Trigger force"
+default = 100
+min = 0
+max = 200
+unit = "%"
+[[table.control]]
+key = "bump"
+type = "slider"
+label = "Bump position"
+default = 0
+min = -3
+max = 3
+[[table.control]]
+key = "delay"
+type = "slider"
+label = "Delay"
+default = 0
+min = 0
+max = 300
+unit = "ms"
+
+[[table]]
+key = "gun"
+title = "Per ship weapon"
+rows = "guns"
+test = "gun"
+[[table.control]]
+key = "strength"
+type = "slider"
+label = "Grips"
+default = 100
+min = 0
+max = 200
+unit = "%"
+[[table.control]]
+key = "trigger"
+type = "slider"
+label = "Trigger force"
+default = 100
+min = 0
+max = 200
+unit = "%"
+[[table.control]]
+key = "bump"
+type = "slider"
+label = "Bump position"
+default = 0
+min = -3
+max = 3
+[[table.control]]
+key = "delay"
+type = "slider"
+label = "Delay"
+default = 0
+min = 0
+max = 300
+unit = "ms"
+
+[[table]]
+key = "ship"
+title = "Per ship"
+rows = "ships"
+test = "ship"
+[[table.control]]
+key = "strength"
+type = "slider"
+label = "Grips"
+default = 100
+min = 0
+max = 200
+unit = "%"
+[[table.control]]
+key = "trigger"
+type = "slider"
+label = "Trigger force"
+default = 100
+min = 0
+max = 200
+unit = "%"
+[[table.control]]
+key = "hum"
+type = "slider"
+label = "Engine hum"
+default = 100
+min = 0
+max = 300
+unit = "%"
+
+[[table]]
+key = "maker"
+title = "Engine hum per ship maker"
+rows = "makers"
+test = "maker"
+[[table.control]]
+key = "strength"
+type = "slider"
+label = "Strength"
+default = 100
+min = 0
+max = 300
+unit = "%"
+[[table.control]]
+key = "speed"
+type = "slider"
+label = "Beats"
+default = 100
+min = 30
+max = 300
+unit = "%"
+[[table.control]]
+key = "runs"
+type = "choice"
+label = "How it runs"
+options = ["own", "even", "smooth", "double", "quick", "rough", "drift"]
+default = "own"
+help = "Own: as this maker's engines run. Double beats like a heart, rough misses a beat now and then, drift is two hums that come and go."

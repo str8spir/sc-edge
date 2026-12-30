@@ -1,0 +1,129 @@
+//! The boxes the headset shows, put together into one picture: alerts on top, then the keyboard,
+//! then the strip at the bottom.
+
+use crate::draw::Picture;
+use std::time::Instant;
+
+const GAP: usize = 14;
+
+#[derive(Default)]
+pub struct Stage {
+    strip: Option<Picture>,
+    alert: Option<Picture>,
+    keys: Option<Picture>,
+    test: Option<(Picture, Instant)>,
+    full: f32,
+    version: u64,
+}
+
+/// What is to be seen now.
+pub struct Frame {
+    pub picture: Option<Picture>,
+    /// How wide a whole strip is, in the picture's pixels: what the width setting stands for.
+    pub full: f32,
+    /// How high the strip is, so that it stays where it is when something comes up above it.
+    pub base: usize,
+}
+
+impl Stage {
+    fn set(slot: &mut Option<Picture>, new: Option<Picture>, version: &mut u64) {
+        if *slot != new {
+            *slot = new;
+            *version += 1;
+        }
+    }
+
+    pub fn strip(&mut self, picture: Option<Picture>, full: f32) {
+        if self.full != full {
+            self.full = full;
+            self.version += 1;
+        }
+        Self::set(&mut self.strip, picture, &mut self.version);
+    }
+
+    pub fn alert(&mut self, picture: Option<Picture>) {
+        Self::set(&mut self.alert, picture, &mut self.version);
+    }
+
+    pub fn keys(&mut self, picture: Option<Picture>) {
+        Self::set(&mut self.keys, picture, &mut self.version);
+    }
+
+    pub fn test(&mut self, picture: Picture, until: Instant) {
+        self.test = Some((picture, until));
+        self.version += 1;
+    }
+
+    /// Goes up with every change. Also ends the test sample when its time is up.
+    pub fn version(&mut self, now: Instant) -> u64 {
+        if self.test.as_ref().is_some_and(|t| now >= t.1) {
+            self.test = None;
+            self.version += 1;
+        }
+        self.version
+    }
+
+    pub fn frame(&self) -> Frame {
+        let parts: Vec<&Picture> = [self.test.as_ref().map(|t| &t.0), self.alert.as_ref(), self.keys.as_ref(), self.strip.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter(|p| p.w > 0 && p.h > 0)
+            .collect();
+        let full = if self.full > 0.0 { self.full } else { parts.iter().map(|p| p.w).max().unwrap_or(1) as f32 };
+        let base = self.strip.as_ref().map_or(0, |p| p.h);
+        if parts.is_empty() {
+            return Frame { picture: None, full, base };
+        }
+        let w = parts.iter().map(|p| p.w).max().unwrap_or(0);
+        let h = parts.iter().map(|p| p.h).sum::<usize>() + GAP * (parts.len() - 1);
+        let mut rgba = vec![0; w * h * 4];
+        let mut y = 0;
+        for p in parts {
+            let x = (w - p.w) / 2;
+            for row in 0..p.h {
+                let to = ((y + row) * w + x) * 4;
+                rgba[to..to + p.w * 4].copy_from_slice(&p.rgba[row * p.w * 4..(row + 1) * p.w * 4]);
+            }
+            y += p.h + GAP;
+        }
+        Frame { picture: Some(Picture { w, h, rgba }), full, base }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn solid(w: usize, h: usize, v: u8) -> Picture {
+        Picture { w, h, rgba: vec![v; w * h * 4] }
+    }
+
+    #[test]
+    fn boxes_stack_with_the_strip_at_the_bottom() {
+        let mut s = Stage::default();
+        assert!(s.frame().picture.is_none());
+        s.strip(Some(solid(8, 2, 9)), 8.0);
+        s.alert(Some(solid(4, 1, 7)));
+        let f = s.frame();
+        let p = f.picture.unwrap();
+        assert_eq!((p.w, p.h, f.base), (8, 1 + GAP + 2, 2));
+        assert_eq!((p.rgba[0], p.rgba[2 * 4]), (0, 7), "the alert is centred on top");
+        assert_eq!(p.rgba[(p.h - 1) * p.w * 4], 9);
+    }
+
+    #[test]
+    fn the_same_picture_again_is_no_change_and_a_test_ends() {
+        let mut s = Stage::default();
+        let now = Instant::now();
+        s.strip(Some(solid(2, 2, 1)), 2.0);
+        let v = s.version(now);
+        s.strip(Some(solid(2, 2, 1)), 2.0);
+        assert_eq!(s.version(now), v);
+        s.test(solid(2, 2, 5), now + Duration::from_secs(1));
+        let during = s.version(now);
+        assert!(during > v);
+        assert!(s.version(now + Duration::from_secs(2)) > during);
+        assert_eq!(s.frame().picture.unwrap().h, 2);
+    }
+}

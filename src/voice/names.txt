@@ -1,0 +1,173 @@
+# Names the dictation listens for, one a line. "heard = written" puts right what is still heard wrongly.
+# Places
+Stanton
+Pyro
+Nyx
+Levski
+Delamar
+Hurston
+Lorville
+Teasa Spaceport
+Everus Harbor
+Arial
+Aberdeen
+Magda
+Ita
+Crusader
+Orison
+Seraphim Station
+Cellin
+Daymar
+Yela
+Grim HEX
+Kareah
+Security Post Kareah
+Jumptown
+ArcCorp
+Area 18
+Riker Memorial
+Baijini Point
+Lyria
+Wala
+microTech
+New Babbage
+Port Tressler
+Calliope
+Clio
+Euterpe
+Shubin
+Klescher
+Aberdeen Rehabilitation
+Brio's Breaker Yard
+Green Glade Station
+Ambitious Dream Station
+Beautiful Glen Station
+Shallow Fields Station
+Wide Forest Station
+Faithful Dream Station
+Thundering Express Station
+Checkmate Station
+Orbituary
+Ruin Station
+Patch City
+Starlight Service Station
+Rat's Nest
+Rod's Fuel
+Dudley and Daughters
+Monox
+Bloom
+Terminus
+Contested Zone
+Executive Hangar
+# Ships and makers
+Aegis
+Anvil
+Banu
+Drake
+Esperia
+Gatac
+MISC
+Mirai
+Origin
+RSI
+Tumbril
+Avenger Titan
+Eclipse
+Gladius
+Hammerhead
+Idris
+Javelin
+Reclaimer
+Redeemer
+Retaliator
+Sabre
+Vanguard
+Vulcan
+Arrow
+Asgard
+Carrack
+Hornet
+Hurricane
+Pisces
+Terrapin
+Valkyrie
+Merchantman
+Defender
+Caterpillar
+Corsair
+Cutlass Black
+Cutter
+Buccaneer
+Vulture
+Kraken
+Prowler
+Ares Ion
+Ares Inferno
+Intrepid
+Hercules
+Mercury Star Runner
+Spirit
+Freelancer
+Hull C
+Prospector
+Razor
+Starfarer
+Starlancer
+Fury
+Guardian
+Apollo
+Aurora
+Constellation
+Andromeda
+Galaxy
+Mantis
+Polaris
+Perseus
+Scorpius
+Zeus
+Nomad
+Syulen
+Ursa Rover
+Pulse
+Ballista
+Centurion
+# Things
+quantanium
+medgun
+medpen
+CrimeStat
+mobiGlas
+Hadanite
+aUEC
+ROC
+SCU
+multitool
+quantum drive
+beacon
+bounty
+bunker
+hangar
+# Put right
+everest harbor = Everus Harbor
+everest harbour = Everus Harbor
+everus harbour = Everus Harbor
+begini point = Baijini Point
+beijini point = Baijini Point
+beginning point = Baijini Point
+grim hex = Grim HEX
+grim x = Grim HEX
+area eighteen = Area 18
+arc corp = ArcCorp
+micro tech = microTech
+microtech = microTech
+mobi glass = mobiGlas
+mobiglass = mobiGlas
+crime stat = CrimeStat
+quantainium = quantanium
+karak = Carrack
+lawville = Lorville
+laurel ville = Lorville
+new cabbage = New Babbage
+port wrestler = Port Tressler
+jump town = Jumptown
+a u e c = aUEC

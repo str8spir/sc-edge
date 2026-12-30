@@ -1,0 +1,143 @@
+# The haptics thread adds its profiles, lead, delay, bump and feet settings here.
+id = "haptics"
+title = "Haptics"
+order = 20
+custom = "feels.js"
+
+[[section]]
+title = "Overall"
+help = "100% is how it was made. A change is felt at once."
+
+[[section.control]]
+key = "master"
+type = "slider"
+label = "Master"
+default = 100
+max = 200
+step = 5
+unit = "%"
+base = "master"
+test = "Rifle"
+
+[[section.control]]
+key = "triggers"
+type = "slider"
+label = "Trigger strength"
+default = 100
+max = 200
+step = 5
+unit = "%"
+base = "triggers"
+test = "Rifle"
+
+[[section.control]]
+key = "rumble"
+type = "slider"
+label = "Rumble strength"
+default = 100
+max = 200
+step = 5
+unit = "%"
+base = "rumble"
+test = "Shield hit: left, right, back"
+
+[[section.control]]
+key = "light"
+type = "slider"
+label = "Light bar"
+help = "0 turns it off."
+default = 100
+max = 100
+step = 5
+unit = "%"
+base = "light"
+test = "Missile coming"
+
+[[section]]
+title = "By what it is about"
+
+[[section.control]]
+key = "weapons"
+type = "slider"
+label = "Your shots"
+default = 100
+max = 200
+step = 5
+unit = "%"
+base = "weapons"
+test = "Shotgun"
+
+[[section.control]]
+key = "hits"
+type = "slider"
+label = "Hits and blasts"
+default = 100
+max = 200
+step = 5
+unit = "%"
+base = "hits"
+test = "Shield hit: left, right, back"
+
+[[section.control]]
+key = "vehicle"
+type = "slider"
+label = "Vehicle"
+default = 100
+max = 200
+step = 5
+unit = "%"
+base = "vehicle"
+test = "Quantum jump"
+
+[[section.control]]
+key = "alerts"
+type = "slider"
+label = "Warnings"
+default = 100
+max = 200
+step = 5
+unit = "%"
+base = "alerts"
+test = "Missile coming"
+
+[[section.control]]
+key = "steps"
+type = "slider"
+label = "Your footsteps"
+default = 100
+max = 200
+step = 5
+unit = "%"
+base = "steps"
+
+[[section.control]]
+key = "tractor"
+type = "slider"
+label = "Tractor beam"
+help = "The click as it takes hold, then the triggers and the hum. 0 is off."
+default = 100
+max = 200
+step = 5
+unit = "%"
+base = "tractor"
+test = "Tractor beam"
+
+[[section.control]]
+key = "tractor_hold"
+type = "choice"
+label = "Triggers while it holds something"
+options = ["purr", "swell", "click"]
+default = "purr"
+help = "Purr: a long, soft pulse with the hum. Swell: they tighten and ease with it. Click: only the click as it takes hold."
+
+[[section.control]]
+key = "engine_hum"
+type = "slider"
+label = "Ship engine hum"
+help = "Weight by ship class, character by maker. It works up as you speed up, boost or pull hard, and steps back after 15 seconds of plain cruising. 0 is off. Per maker and per ship: further down."
+default = 100
+max = 200
+step = 5
+unit = "%"
+base = "engine_hum"
+test = "Light fighter: Gladius"

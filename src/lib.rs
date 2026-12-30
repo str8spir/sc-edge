@@ -1,0 +1,47 @@
+//! Star Citizen on a DualSense Edge. Your presses go to the game as gamepad, keys and mouse;
+//! the game's telemetry only decides what a press means, and never presses anything itself.
+pub mod arms;
+pub mod buttons;
+pub mod config;
+pub mod context;
+pub mod dbox;
+pub mod look;
+pub mod rebinds;
+pub mod map;
+pub mod menu;
+#[cfg(windows)]
+pub mod win;
+pub mod direct;
+pub mod draw;
+pub mod drive;
+pub mod edits;
+pub mod panel;
+pub mod popups;
+pub mod settings;
+pub mod demo;
+pub mod engine;
+pub mod feel;
+pub mod fine;
+pub mod gamelog;
+pub mod gun;
+pub mod gyro;
+pub mod ship;
+pub mod tables;
+pub mod hud;
+pub mod hum;
+pub mod item;
+pub mod layer;
+pub mod learn;
+pub mod osk;
+pub mod notices;
+pub mod overlay;
+pub mod pad;
+pub mod snapshot;
+pub mod testing;
+pub mod speaker;
+pub mod tune;
+pub mod tray;
+#[cfg(windows)]
+pub mod textbox;
+pub mod voice;
+pub mod headset;

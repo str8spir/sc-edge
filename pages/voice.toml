@@ -1,0 +1,96 @@
+id = "voice"
+title = "Voice"
+order = 50
+
+[[section]]
+title = "Proximity chat"
+help = "Hold Mute + Triangle. The controller's microphone is on only while you hold it. Bluetooth only."
+
+[[section.control]]
+key = "prox"
+type = "toggle"
+label = "Send the controller mic to the game"
+default = true
+
+[[section.control]]
+key = "mic"
+type = "text"
+label = "Virtual cable (playback side)"
+help = "Part of its name. In Windows and in the game, pick the other side of the cable as the microphone."
+default = "CABLE Input"
+restart = true
+
+[[section.control]]
+key = "gain"
+type = "slider"
+label = "Your volume"
+default = 100
+min = 25
+max = 400
+step = 25
+unit = "%"
+
+[[section]]
+title = "Voice commands"
+help = "Hold Mute + R1, say one command, let go. Everything stays on this PC."
+
+[[section.control]]
+key = "commands"
+type = "toggle"
+label = "Voice commands"
+default = true
+
+[[section.control]]
+key = "sure"
+type = "slider"
+label = "How sure it must be"
+help = "Higher: fewer wrong commands, more often ignored."
+default = 70
+min = 30
+max = 95
+step = 5
+unit = "%"
+
+[[section.control]]
+key = "list"
+type = "choice"
+label = "Show what you can say"
+help = "A list above the HUD: the commands that work where you are, with your own words. Then it shows what it understood."
+options = ["r1-held", "mute-held", "off"]
+default = "r1-held"
+
+[[section]]
+title = "Typing by voice"
+help = "In a text box with the pad keyboard up (Mute + D-pad up for chat, L1 held in the inventory, mobiGlas and the map): hold R1, talk, let go. It is typed, not sent. L2 takes it back."
+
+[[section.control]]
+key = "dictate"
+type = "toggle"
+label = "Hold R1 on the keyboard to talk"
+help = "Run \"Get dictation files.cmd\" once (about 680 MB). Until then the command recogniser does it, with more mistakes."
+default = true
+
+[[section.control]]
+key = "names"
+type = "text"
+label = "Names it should know"
+help = "Players, places, ships, with commas between. \"heard = written\" puts a wrong one right. Most of the game's own names are known."
+default = ""
+
+[[table]]
+key = "command"
+title = "Commands"
+rows = "commands"
+
+[[table.control]]
+key = "on"
+type = "toggle"
+label = "On"
+default = true
+
+[[table.control]]
+key = "phrase"
+type = "text"
+label = "Your own words"
+help = "Empty: the built-in words."
+default = ""

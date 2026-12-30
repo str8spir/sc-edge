@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>SC Edge HUD</title>
+<style>html,body{margin:0;background:transparent;overflow:hidden}canvas{display:block;width:100vw;height:auto}</style>
+<canvas id="hud" width="2000" height="800"></canvas>
+<script>
+const canvas = document.getElementById("hud");
+const pen = canvas.getContext("2d");
+let have = "", size = "";
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+async function follow() {
+  for (;;) {
+    try {
+      const answer = await fetch("/frame?have=" + have, { cache: "no-store" });
+      if (answer.status === 200) {
+        const picture = await createImageBitmap(await answer.blob());
+        if (size !== picture.width + "x" + picture.height) {
+          size = picture.width + "x" + picture.height;
+          canvas.width = picture.width;
+          canvas.height = picture.height;
+          // OpenKneeboard shapes the panel to this.
+          window.OpenKneeboard?.SetPreferredPixelSize?.(picture.width, picture.height);
+        }
+        pen.clearRect(0, 0, canvas.width, canvas.height);
+        pen.drawImage(picture, 0, 0);
+        have = answer.headers.get("X-Frame") ?? "";
+      } else if (answer.status !== 204) {
+        await wait(2000);
+      }
+    } catch {
+      // The app is closed: show nothing and keep asking.
+      pen.clearRect(0, 0, canvas.width, canvas.height);
+      have = "";
+      await wait(2000);
+    }
+  }
+}
+follow();
+</script>

@@ -1,0 +1,187 @@
+# What you can say while holding Mute + R1, and the key each sends once.
+# `in`: where it works, as in sc-controls.toml. Eject, self-destruct and leaving the seat are left out on purpose.
+
+[[command]]
+id = "gear"
+t = "Landing gear"
+say = ["landing gear", "gear"]
+do = "key:n"
+in = ["ship"]
+
+[[command]]
+id = "lights"
+t = "Lights"
+say = ["lights", "headlights"]
+do = "key:l"
+in = ["ship"]
+
+[[command]]
+id = "hangar"
+t = "Request hangar"
+say = ["request hangar", "request landing"]
+do = "key:ralt+n"
+in = ["ship"]
+
+[[command]]
+id = "doors"
+t = "All doors"
+say = ["all doors", "doors"]
+do = "key:slash"
+game = "spaceship_movement/v_toggle_all_doors"
+in = ["ship", "car"]
+
+[[command]]
+id = "ready"
+t = "Flight ready"
+say = ["flight ready", "ready up"]
+do = "key:ralt+r"
+in = ["ship", "car"]
+
+[[command]]
+id = "power"
+t = "Power"
+say = ["power", "main power"]
+do = "key:u"
+in = ["ship", "car"]
+
+[[command]]
+id = "engines"
+t = "Engines"
+say = ["engines"]
+do = "key:i"
+in = ["ship", "car"]
+
+[[command]]
+id = "shields"
+t = "Shields"
+say = ["shields"]
+do = "key:o"
+in = ["ship", "car"]
+
+[[command]]
+id = "guns"
+t = "Weapons power"
+say = ["weapons power", "guns"]
+do = "key:p"
+in = ["ship", "car"]
+
+[[command]]
+id = "target"
+t = "Lock target"
+say = ["lock target"]
+do = "key:t"
+in = ["ship", "car"]
+
+[[command]]
+id = "untarget"
+t = "Unlock target"
+say = ["unlock target", "clear target"]
+do = "tapkey:lalt+t"
+in = ["ship", "car"]
+
+[[command]]
+id = "gimbal"
+t = "Gun gimbal mode"
+say = ["gun mode"]
+do = "key:g"
+in = ["ship", "car"]
+
+[[command]]
+id = "master"
+t = "Master mode"
+say = ["master mode", "switch mode"]
+do = "longkey:b"
+game = "spaceship_movement/v_master_mode_cycle_long"
+in = ["ship"]
+
+[[command]]
+id = "mining"
+t = "Mining / salvage mode"
+say = ["mining mode", "salvage mode"]
+do = "key:m"
+in = ["ship"]
+
+[[command]]
+id = "helmet"
+t = "Helmet"
+say = ["helmet"]
+do = "key:lalt+h"
+game = "player/toggleAttachHelmet"
+in = ["foot", "eva"]
+
+[[command]]
+id = "torch"
+t = "Flashlight"
+say = ["flashlight", "torch"]
+do = "key:t"
+game = "player/toggle_flashlight"
+in = ["foot", "eva"]
+
+[[command]]
+id = "visor"
+t = "Wipe visor"
+say = ["wipe visor"]
+do = "key:lalt+x"
+game = "player/visor_wipe"
+in = ["foot", "eva"]
+
+[[command]]
+id = "mobiglas"
+t = "mobiGlas"
+say = ["mobi glass", "open mobi"]
+do = "screen:f1"
+game = "player/mobiglas"
+in = ["foot", "eva", "ship", "seated", "car", "turret"]
+
+[[command]]
+id = "starmap"
+t = "Star map"
+say = ["star map", "open map"]
+do = "screen:f2"
+game = "player/v_starmap"
+in = ["foot", "eva", "ship", "seated", "car", "turret"]
+
+[[command]]
+id = "wings"
+t = "Wing config"
+say = ["wing config", "wings"]
+do = "key:lalt+k"
+in = ["ship"]
+
+[[command]]
+id = "vtol"
+t = "VTOL"
+say = ["vertical mode", "hover mode"]
+do = "key:k"
+in = ["ship"]
+
+[[command]]
+id = "view"
+t = "Change view"
+say = ["change view", "camera"]
+do = "key:f4"
+in = ["foot", "eva", "ship", "car", "turret"]
+
+[[command]]
+id = "inventory"
+t = "Inventory"
+say = ["inventory", "open inventory"]
+do = "screen:i"
+game = "player_choice/pc_pit_inventory"
+in = ["foot", "eva", "seated"]
+
+[[command]]
+id = "accept"
+t = "Accept"
+say = ["accept"]
+do = "key:lbracket"
+game = "default/notification_accept"
+in = ["foot", "eva", "ship", "seated", "car", "turret"]
+
+[[command]]
+id = "decline"
+t = "Reject"
+say = ["reject", "decline"]
+do = "key:rbracket"
+game = "default/notification_decline"
+in = ["foot", "eva", "ship", "seated", "car", "turret"]

@@ -1,0 +1,102 @@
+id = "hud"
+title = "HUD"
+order = 30
+custom = "hud.js"
+
+[[section]]
+title = "Design"
+
+[[section.control]]
+key = "design"
+type = "choice"
+label = "HUD design"
+options = ["compact", "ring", "rails", "strip"]
+default = "compact"
+help = "Compact is laid out like the pad, ring and rails are other takes, strip is the one you had. Also in the pad menu (Mute + touchpad)."
+
+[[section.control]]
+key = "design_foot"
+type = "choice"
+label = "On foot and in zero-g"
+options = ["same", "compact", "ring", "rails", "strip"]
+default = "same"
+help = "Same: the design above."
+
+[[section.control]]
+key = "design_ship"
+type = "choice"
+label = "In ships and turrets"
+options = ["same", "compact", "ring", "rails", "strip"]
+default = "same"
+
+[[section.control]]
+key = "design_car"
+type = "choice"
+label = "In ground vehicles"
+options = ["same", "compact", "ring", "rails", "strip"]
+default = "same"
+
+[[section.control]]
+key = "popups"
+type = "choice"
+label = "How the popups above the HUD move"
+options = ["unfold", "jump", "lock-on", "still"]
+default = "unfold"
+help = "Quantum, missiles, med pen. Unfold opens from a line of light and breathes, jump springs up with arrows running at it, lock-on is written like a hologram with brackets round it, still does not move."
+
+[[section.control]]
+key = "popups-try"
+type = "button"
+label = "Show a quantum jump's popups on screen"
+help = "Twelve seconds, from spooling to arrival. It sends nothing to the game."
+
+[[section.control]]
+key = "detail"
+type = "choice"
+label = "How much it says"
+help = "Quiet: only the signs, until something is on, pressed or urgent. Full: also what holding and pressing twice do."
+options = ["quiet", "compact", "full"]
+default = "compact"
+
+[[section.control]]
+key = "peek"
+type = "toggle"
+label = "Quiet: a finger on the touchpad shows the words"
+default = true
+
+[[section.control]]
+key = "status"
+type = "toggle"
+label = "Compact: how you or your ship are, in the middle"
+default = true
+help = "Health, water and food on foot; shields, hull and fuel in a ship, where there is room. The middle is only as high as what it shows."
+
+[[section.control]]
+key = "notices"
+type = "toggle"
+label = "Say when something is wrong with you"
+default = true
+help = "Helmet off in no air, little oxygen, water or food, a new CrimeStat, too many drugs. Above the HUD, only while it matters."
+
+[[section]]
+title = "Place"
+
+[[section.control]]
+key = "display"
+type = "choice"
+label = "Where the strip starts"
+options = ["bottom", "top", "top-left", "top-right", "bottom-left", "bottom-right", "off"]
+default = "bottom"
+base = "display"
+restart = true
+
+[[section.control]]
+key = "layout"
+type = "button"
+label = "Move and resize the boxes on screen"
+help = "Drag a box, use the mouse wheel on it for its size. Press again to lock. With the rails, the left and the right side are boxes of their own: drag them up or down. The popups follow the HUD until you drag them away."
+
+[[section.control]]
+key = "layout-reset"
+type = "button"
+label = "Put the boxes back"

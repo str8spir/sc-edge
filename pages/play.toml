@@ -1,0 +1,93 @@
+id = "play"
+title = "Aim and fly"
+order = 15
+custom = "play.js"
+
+[[section]]
+title = "Gyro fine aim"
+help = "With a gun out and L2 held, tilting the controller moves the aim a little: the stick for the big moves, your wrists for the last bit."
+
+[[section.control]]
+key = "gyro"
+type = "toggle"
+label = "Tilt to aim"
+help = "Also in the pad menu (Mute + touchpad)."
+default = true
+
+[[section.control]]
+key = "gyro_speed"
+type = "slider"
+label = "How far a tilt moves the aim"
+default = 100
+min = 10
+max = 400
+step = 10
+unit = "%"
+
+[[section.control]]
+key = "gyro_waits"
+type = "toggle"
+label = "Tilt waits while the right stick moves"
+help = "The game gets the stick as a gamepad and the tilt as a mouse, and both at once make the aim jump. Off: both count at once, and the stick goes out as the mouse too while you aim."
+default = true
+
+[[section.control]]
+key = "gyro_turret"
+type = "toggle"
+label = "In turrets too"
+default = true
+
+[[section.control]]
+key = "gyro_flip_x"
+type = "toggle"
+label = "Swap left and right"
+default = false
+
+[[section.control]]
+key = "gyro_flip_y"
+type = "toggle"
+label = "Swap up and down"
+default = false
+
+[[section]]
+title = "Flying"
+
+[[section.control]]
+key = "limiter"
+type = "slider"
+label = "Swipe on the touchpad: speed limiter"
+help = "Finger up is faster, down is slower. Higher: more steps for the same swipe. 0 turns it off."
+default = 100
+max = 300
+step = 10
+unit = "%"
+
+[[section.control]]
+key = "wall"
+type = "toggle"
+label = "Quantum jump only at the end of R2"
+help = "The trigger is stiff at its end and gives way with a click. Off: a light pull starts the jump, as before."
+default = true
+
+[[section]]
+title = "Direct commands"
+help = "The game takes these by name, so no key is pressed and no binding can clash. It needs Game Telemetry Actions on in the game's Comms options. What it refuses goes out as its key."
+
+[[section.control]]
+key = "direct"
+type = "toggle"
+label = "Use direct commands"
+default = true
+
+[[table]]
+key = "command"
+title = "Each command"
+help = "Sit in a ship and press Test: the game does it once. If one does the wrong thing, turn it off here and its key is used."
+rows = "commands"
+test = "try"
+
+[[table.control]]
+key = "on"
+type = "toggle"
+label = "Direct"
+default = true

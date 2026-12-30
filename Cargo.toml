@@ -1,0 +1,42 @@
+[package]
+name = "sc-edge"
+version = "0.27.2"
+edition = "2021"
+publish = false
+
+[dependencies]
+tonic = { version = "0.14", features = ["tls-ring"] }
+tonic-prost = "0.14"
+prost = "0.14"
+tokio-stream = "0.1"
+sc-telemetry-client = { path = "sdk/crates/sc-telemetry-client" }
+sc-telemetry-proto = { path = "sdk/crates/sc-telemetry-proto" }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+toml_edit = "0.22"
+serde_json = "1"
+opus-pure = "0.2.7"
+unsafe-libopus = "0.2"
+libloading = "0.8"
+fontdue = "0.9"
+png = "0.17"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+
+[target.'cfg(windows)'.dependencies]
+vigem-client = { version = "0.1.4", features = ["unstable_xtarget_notification"] }
+hidapi = "2"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_System_Console", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_System_IO", "Win32_Storage_FileSystem", "Win32_Security", "Win32_UI_Shell", "Win32_Media", "Win32_Media_Audio"] }
+
+[build-dependencies]
+tonic-prost-build = "0.14"
+
+[dev-dependencies]
+sc-telemetry-mock = { path = "sdk/crates/sc-telemetry-mock" }
+tokio = { version = "1", features = ["full"] }
+
+[workspace]
+exclude = ["sdk"]
+
+[profile.release]
+strip = true
+lto = "thin"

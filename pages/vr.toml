@@ -1,0 +1,68 @@
+id = "vr"
+title = "VR"
+order = 40
+
+[[section]]
+title = "SteamVR"
+help = "The HUD floats in front of you in any game that runs through SteamVR."
+
+[[section.control]]
+key = "steamvr"
+type = "toggle"
+label = "Show in SteamVR"
+default = true
+
+[[section.control]]
+key = "distance"
+type = "slider"
+label = "Distance from your eyes"
+default = 1.0
+min = 0.5
+max = 3.0
+step = 0.05
+unit = "m"
+base = "vr_distance"
+
+[[section.control]]
+key = "below"
+type = "slider"
+label = "Below eye level"
+default = 0.42
+min = 0.0
+max = 1.2
+step = 0.02
+unit = "m"
+base = "vr_below"
+
+[[section.control]]
+key = "width"
+type = "slider"
+label = "Width"
+default = 0.95
+min = 0.3
+max = 2.0
+step = 0.05
+unit = "m"
+base = "vr_width"
+
+[[section.control]]
+key = "test"
+type = "button"
+label = "Show a sample for 10 seconds"
+
+[[section]]
+title = "OpenKneeboard"
+help = "For Pimax's own OpenXR runtime, or if you prefer it: in OpenKneeboard add a Web Dashboard tab with http://127.0.0.1:51777 (your port). Place and size it in OpenKneeboard."
+
+[[section.control]]
+key = "kneeboard"
+type = "toggle"
+label = "Offer the HUD page"
+help = "Answers this PC only."
+default = true
+
+[[section.control]]
+key = "port"
+type = "text"
+label = "Port"
+default = "51777"

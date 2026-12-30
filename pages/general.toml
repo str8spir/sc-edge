@@ -1,0 +1,88 @@
+id = "general"
+title = "General"
+order = 100
+
+[[section]]
+title = "This window"
+
+[[section.control]]
+key = "theme"
+type = "choice"
+label = "Ship maker"
+help = "Colour, corners and glow of this window. Also at the top right."
+options = ["Plain", "Drake", "Anvil", "Origin", "Aegis", "RSI"]
+default = "Plain"
+
+[[section.control]]
+key = "look"
+type = "choice"
+label = "Look"
+help = "Classic is the window you had before."
+options = ["new", "classic"]
+default = "new"
+
+[[section]]
+title = "Controls"
+
+[[section.control]]
+key = "touchpad"
+type = "slider"
+label = "Touchpad speed"
+help = "0 turns the touchpad mouse off."
+default = 100
+min = 0
+max = 400
+step = 10
+unit = "%"
+base = "touchpad"
+
+[[section.control]]
+key = "only_in_game"
+type = "toggle"
+label = "Keys only while the game is in front"
+default = true
+base = "only_in_game"
+
+[[section.control]]
+key = "pad_still"
+type = "toggle"
+label = "The virtual controller waits then too"
+help = "With another window in front the sticks, triggers and buttons send nothing."
+default = true
+
+[[section.control]]
+key = "controls"
+type = "toggle"
+label = "The app sends the buttons"
+help = "Off: haptics and HUD only."
+default = true
+base = "controls"
+restart = true
+
+[[section.control]]
+key = "hide_pad"
+type = "toggle"
+label = "Hide the real Edge from the game"
+default = true
+base = "hide_pad"
+restart = true
+
+[[section]]
+title = "Game data"
+
+[[section.control]]
+key = "held_item"
+type = "toggle"
+label = "Read Game.log for the held item"
+default = true
+base = "held_item"
+restart = true
+
+[[section.control]]
+key = "dbox"
+type = "toggle"
+label = "Listen to the D-BOX feed"
+help = "Real shots and hits. CIG has not said this is allowed."
+default = true
+base = "dbox"
+restart = true

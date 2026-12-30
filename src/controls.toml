@@ -1,0 +1,1523 @@
+# Star Citizen Edge: what every button does, per situation. The HUD is made from this same file.
+# Changes apply while the app runs; a broken file is ignored until mended. Delete this file to get the built-in table
+# back. Rows of your own that should last into new versions go in ..\sc-user\my-controls.toml: they win over these.
+#
+# b     button, or "l1+down" for a combination. Buttons: cross circle square triangle l1 r1 l2 r2
+#       create options l3 r3 ps touchpad mute fn-left fn-right back-left back-right up down left right
+# how   "" held as long as the button, "tap", "hold", "x2", "x2+" (on top of the single press)
+# after how long this row's "hold" waits, in seconds, when it should not be the general wait
+# do    "pad:a b x y lb rb ls rs up down left right start back guide", "key:...", "mouse:left|right|middle",
+#       "wheel:up|down", "step:up|down" (one notch, however long it is held), "layer:comms|camera|ps", "none"
+# cmd   the game's own name for the same thing. If the game takes it, that is sent and "do" is not pressed.
+# in    situations: foot ship turret car eva menu inventory seated safe; also weapon medical tool tractor melee
+#       grenade pen item hands (hands = nothing held)
+#       mining salvage scanning missiles landed flying quantum. Left out = everywhere.
+# layer "main" (default), "comms" (hold Mute), "camera" (hold Create), "ps" (hold PS)
+# "screen:back" closes the panel that is open (both back paddles always do).
+# "escmenu" opens the Esc menu; "chat:enter" presses Enter and brings up the pad keyboard.
+# aim   true: on the HUD only while L2 is held
+# idle  false: on the HUD only while you hold one of its buttons
+# game  the game's "actionmap/action": if you bound that to another key, yours is sent
+# [timing] sets the waits in seconds: hold, double (between two presses), latch (Use stays held).
+# The first line that fits wins, so special cases come first. In the main layer an unlisted button
+# is passed to the game as the same gamepad button.
+
+[timing]
+hold = 0.5
+double = 0.35
+latch = 2.0
+# After a layer opens or closes, presses count again this much later.
+guard = 0.2
+
+# How turning a load and the triggers feel.
+[tuning]
+# Turning a load: right stick speed and curve, finger speed.
+stick_speed = 2200.0
+stick_curve = 2.0
+pad_speed = 1.4
+trigger_curve = 1.0
+# Looking round with the right stick in a vehicle and in menus.
+look_speed = 2200.0
+look_curve = 1.2
+
+# ---- the inventory: only these work; the right stick and the touchpad are the mouse ----
+# ---- vehicles, the tractor beam and the newest rows: these go before the general ones ----
+# ---- contacts, opened from mobiGlas: only these ----
+# ---- a vehicle works as a ship does; what it has of its own is here ----
+[[bind]]
+b = "right"
+do = "pad:rs"
+t = "horn"
+in = ["car"]
+[[bind]]
+b = "r2"
+do = "none"
+t = "scroll up"
+in = ["menu", "safe", "contacts"]
+[[bind]]
+b = "square"
+do = "mouse:right"
+t = "right click"
+in = ["mobiglas", "contacts"]
+[[bind]]
+b = "triangle"
+do = "key:r"
+t = "set route"
+in = ["starmap"]
+[[bind]]
+b = "down"
+how = "hold"
+do = "none"
+t = ""
+in = ["aiming"]
+[[bind]]
+b = "down"
+how = "x2"
+do = "none"
+t = ""
+in = ["aiming"]
+[[bind]]
+b = "create"
+how = "hold"
+do = "none"
+t = ""
+in = ["aiming"]
+[[bind]]
+b = "triangle"
+do = "none"
+t = ""
+in = ["menu"]
+[[bind]]
+b = "r3"
+do = "none"
+t = ""
+in = ["aiming"]
+[[bind]]
+b = "r3"
+do = "pad:rs"
+t = "melee / hold: non-lethal"
+in = ["weapon", "melee", "hands"]
+[[bind]]
+b = "fn-left"
+do = "key:q"
+t = "roll left"
+in = ["eva"]
+[[bind]]
+b = "fn-right"
+do = "key:e"
+t = "roll right"
+in = ["eva"]
+[[bind]]
+b = "r1"
+how = "hold"
+do = "none"
+t = ""
+in = ["mining", "salvage"]
+[[bind]]
+b = "down"
+do = "none"
+t = ""
+in = ["turret"]
+[[bind]]
+b = "left"
+do = "none"
+t = ""
+in = ["turret"]
+[[bind]]
+b = "right"
+do = "none"
+t = ""
+in = ["turret"]
+[[bind]]
+b = "square"
+do = "none"
+t = ""
+in = ["turret"]
+[[bind]]
+b = "r1"
+do = "none"
+t = ""
+in = ["turret"]
+[[bind]]
+b = "r3"
+do = "none"
+t = ""
+in = ["turret"]
+[[bind]]
+b = "l1"
+do = "none"
+t = ""
+in = ["turret"]
+[[bind]]
+b = "cross"
+do = "none"
+t = ""
+in = ["car"]
+[[bind]]
+b = "circle"
+do = "none"
+t = ""
+in = ["car"]
+[[bind]]
+b = "r1+l1"
+how = "tap"
+do = "none"
+t = ""
+in = ["ship", "car"]
+[[bind]]
+b = "up"
+how = "tap"
+do = "key:t"
+t = "lock target"
+in = ["ship", "car", "turret"]
+[[bind]]
+b = "r3"
+do = "key:tab"
+t = "ping (hold, release)"
+in = ["ship", "car"]
+[[bind]]
+b = "up"
+how = "hold"
+do = "tapkey:lalt+t"
+t = "unlock target"
+in = ["ship", "car", "turret"]
+idle = false
+[[bind]]
+b = "down"
+how = "tap"
+do = "key:n"
+cmd = "v_toggle_landing_system"
+t = "gear"
+in = ["ship"]
+[[bind]]
+b = "down"
+how = "x2"
+do = "key:slash"
+cmd = "v_toggle_all_doors"
+t = "all doors"
+in = ["ship", "car"]
+[[bind]]
+b = "down"
+how = "hold"
+do = "key:ralt+n"
+cmd = "v_atc_loading_area_request"
+t = "request hangar"
+in = ["ship"]
+idle = false
+[[bind]]
+b = "left"
+how = "tap"
+do = "key:l"
+cmd = "v_lights"
+t = "lights"
+in = ["ship", "car"]
+[[bind]]
+b = "left"
+how = "hold"
+do = "key:ralt+l"
+cmd = "v_light_amplification_toggle"
+t = "lamp"
+in = ["ship"]
+idle = false
+[[bind]]
+b = "right"
+how = "tap"
+do = "key:lalt+k"
+cmd = "v_transform_cycle"
+t = "wing config"
+in = ["ship"]
+[[bind]]
+b = "right"
+how = "hold"
+do = "key:k"
+t = "VTOL"
+in = ["ship"]
+cmd = "v_vtol_toggle"
+[[bind]]
+b = "r1+triangle"
+do = "key:ralt+r"
+cmd = "v_flightready"
+t = "ready state"
+in = ["ship", "car"]
+[[bind]]
+b = "r1+circle"
+how = "x2"
+do = "key:o"
+cmd = "v_power_toggle_shields"
+t = "shields on / off"
+in = ["ship", "car"]
+[[bind]]
+b = "r1+circle"
+how = "hold"
+do = "none"
+t = "adjust"
+in = ["ship", "car"]
+[[bind]]
+b = "r1+square"
+how = "x2"
+do = "key:p"
+cmd = "v_power_toggle_weapons"
+t = "guns on / off"
+in = ["ship", "car"]
+[[bind]]
+b = "r1+square"
+how = "hold"
+do = "none"
+t = "adjust"
+in = ["ship", "car"]
+[[bind]]
+b = "r1+cross"
+how = "x2"
+do = "key:i"
+cmd = "v_power_toggle_thrusters"
+t = "engines on / off"
+in = ["ship", "car"]
+[[bind]]
+b = "r1+cross"
+how = "hold"
+do = "none"
+t = "adjust"
+in = ["ship", "car"]
+[[bind]]
+b = "r1+l1"
+do = "key:u"
+cmd = "v_power_toggle"
+t = "power off / on"
+in = ["ship", "car"]
+how = "x2"
+[[bind]]
+b = "cross"
+do = "mouse:left"
+t = "left click"
+in = ["contacts"]
+[[bind]]
+b = "l2"
+do = "none"
+t = "scroll down"
+in = ["contacts"]
+[[bind]]
+b = "up"
+do = "wheel:up"
+t = "scroll up"
+in = ["contacts"]
+[[bind]]
+b = "down"
+do = "wheel:down"
+t = "scroll down"
+in = ["contacts"]
+[[bind]]
+b = "circle"
+do = "screen:back"
+t = "close"
+in = ["contacts"]
+[[bind]]
+b = "ps"
+how = "tap"
+do = "screen:back"
+t = "close"
+in = ["contacts"]
+[[bind]]
+b = "r1+up"
+do = "key:g"
+t = "gimbal / missiles +"
+in = ["ship", "car"]
+[[bind]]
+b = "r1+down"
+do = "key:m"
+t = "mining / salvage"
+in = ["ship"]
+[[bind]]
+b = "triangle"
+do = "screen:f2"
+t = "star map"
+in = ["mobiglas"]
+game = "player/v_starmap"
+[[bind]]
+b = "right"
+how = "tap"
+do = "screen:f11"
+t = "contacts"
+in = ["mobiglas", "starmap"]
+[[bind]]
+b = "left"
+do = "escmenu"
+t = "Esc menu"
+in = ["mobiglas", "starmap"]
+[[bind]]
+b = "cross"
+do = "mouse:left"
+t = "click / hold: drag"
+in = ["mobiglas", "starmap"]
+[[bind]]
+b = "circle"
+do = "screen:back"
+t = "close"
+in = ["mobiglas", "starmap"]
+[[bind]]
+b = "r2"
+do = "none"
+t = "scroll up"
+in = ["mobiglas", "starmap"]
+[[bind]]
+b = "l2"
+do = "none"
+t = "scroll down"
+in = ["mobiglas", "starmap"]
+[[bind]]
+b = "up"
+do = "wheel:up"
+t = ""
+in = ["mobiglas", "starmap"]
+idle = false
+[[bind]]
+b = "down"
+do = "wheel:down"
+t = ""
+in = ["mobiglas", "starmap"]
+idle = false
+[[bind]]
+b = "ps"
+how = "tap"
+do = "screen:back"
+t = "close"
+in = ["mobiglas", "starmap"]
+
+
+# ---- Rotate Obj: D-pad up held with the tractor beam. The app holds R; finger and right stick turn the load ----
+[[bind]]
+b = "l2"
+do = "none"
+t = "scroll down"
+in = ["menu", "safe"]
+[[bind]]
+b = "back-left+back-right"
+do = "key:x"
+t = "brake"
+in = ["eva"]
+[[bind]]
+b = "back-left+back-right"
+do = "key:x"
+t = "brake"
+in = ["eva"]
+layer = "rotate"
+[[bind]]
+b = "options"
+do = "pad:back"
+t = ""
+[[bind]]
+b = "l1"
+do = "pad:lb"
+t = "zoom"
+in = ["car"]
+[[bind]]
+b = "down"
+how = "tap"
+do = "holster"
+t = ""
+in = ["tractor"]
+[[bind]]
+b = "cross"
+do = "none"
+t = ""
+in = ["tractor"]
+[[bind]]
+b = "touchpad"
+do = "none"
+t = "swipe: aim"
+in = ["tractor"]
+[[bind]]
+b = "r1"
+do = "none"
+t = ""
+in = ["inventory"]
+
+[[bind]]
+b = "cross"
+do = "mouse:left"
+t = "click / hold: drag"
+in = ["inventory"]
+[[bind]]
+b = "square"
+do = "mouse:right"
+t = "right click"
+in = ["inventory"]
+[[bind]]
+b = "triangle"
+do = "shiftclick"
+t = "quick transfer"
+in = ["inventory"]
+[[bind]]
+b = "circle"
+do = "key:esc"
+t = "back / close"
+in = ["inventory"]
+[[bind]]
+b = "r2"
+do = "none"
+t = "scroll up (harder: faster)"
+in = ["inventory"]
+[[bind]]
+b = "l2"
+do = "none"
+t = "scroll down"
+in = ["inventory"]
+[[bind]]
+b = "l1"
+do = "none"
+t = "hold: keyboard"
+in = ["inventory", "mobiglas", "starmap", "menu", "contacts"]
+
+# ---- menus on foot (mobiGlas, map): the right stick is the mouse ----
+[[bind]]
+b = "cross"
+do = "mouse:left"
+t = "click"
+in = ["menu"]
+[[bind]]
+b = "circle"
+do = "key:esc"
+t = "back"
+in = ["menu"]
+[[bind]]
+b = "up"
+do = "wheel:up"
+t = "scroll up"
+in = ["menu"]
+[[bind]]
+b = "down"
+do = "wheel:down"
+t = "scroll down"
+in = ["menu"]
+
+# ---- something in the hand ----
+# ---- the medical gun: left click heals whoever it points at, B turns it round. Triangle held works its display ----
+[[bind]]
+b = "r2"
+do = "mouse:left"
+t = "heal"
+in = ["medical"]
+[[bind]]
+b = "left"
+do = "key:b"
+t = "turn: yourself / others"
+in = ["medical"]
+# While aiming down sights: nothing that could put the weapon away.
+[[bind]]
+b = "up"
+how = "tap"
+do = "pad:up"
+t = "zoom / hold: breath"
+in = ["aiming"]
+[[bind]]
+b = "up"
+how = "hold"
+do = "key:lshift"
+t = ""
+in = ["aiming"]
+[[bind]]
+b = "left"
+do = "firemode:key"
+t = "fire mode"
+in = ["aiming"]
+[[bind]]
+b = "right"
+how = "tap"
+do = "key:u"
+t = "laser / light"
+in = ["aiming"]
+game = "player/weapon_auxiliary_action"
+[[bind]]
+b = "right"
+how = "hold"
+do = "none"
+t = ""
+in = ["aiming"]
+
+[[bind]]
+b = "left"
+how = "hold"
+do = "none"
+t = ""
+in = ["aiming"]
+[[bind]]
+b = "down"
+do = "none"
+t = ""
+in = ["aiming"]
+[[bind]]
+b = "l3"
+do = "none"
+t = ""
+in = ["aiming"]
+[[bind]]
+b = "create"
+how = "tap"
+do = "none"
+t = ""
+in = ["aiming"]
+[[bind]]
+b = "ps"
+how = "tap"
+do = "none"
+t = ""
+in = ["aiming"]
+[[bind]]
+b = "ps"
+how = "hold"
+do = "none"
+t = ""
+in = ["aiming"]
+[[bind]]
+b = "left"
+do = "firemode:key"
+t = "fire mode"
+in = ["weapon"]
+[[bind]]
+b = "l1+up"
+do = "none"
+t = ""
+in = ["weapon"]
+[[bind]]
+b = "create"
+how = "tap"
+do = "key:f4"
+t = ""
+in = ["hands"]
+[[bind]]
+b = "l1+touchpad"
+do = "none"
+t = ""
+in = ["weapon"]
+[[bind]]
+b = "touchpad"
+how = "hold"
+do = "interact"
+t = ""
+in = ["hands"]
+[[bind]]
+b = "touchpad"
+do = "mouse:left"
+t = "fine aim / press: fire"
+in = ["weapon"]
+aim = true
+[[bind]]
+b = "r2"
+do = "mouse:left"
+t = ""
+in = ["item"]
+[[bind]]
+b = "l2"
+do = "mouse:right"
+t = ""
+in = ["item"]
+[[bind]]
+b = "r2"
+do = "mouse:left"
+t = "hold: throw"
+in = ["grenade"]
+[[bind]]
+b = "l2"
+do = "mouse:right"
+t = "hold: underarm throw"
+in = ["grenade"]
+[[bind]]
+b = "r2"
+do = "mouse:left"
+t = "inject yourself"
+in = ["pen"]
+[[bind]]
+b = "l2"
+do = "mouse:right"
+t = "inject someone else"
+in = ["pen"]
+[[bind]]
+b = "r2"
+do = "pad:r2"
+t = "attack"
+in = ["melee"]
+[[bind]]
+b = "triangle"
+do = "key:f"
+t = "interaction / hold: menu, 3 s locks"
+in = ["item", "grenade", "pen"]
+game = "player_choice/pc_interaction_mode"
+[[bind]]
+b = "square"
+do = "none"
+t = ""
+in = ["hands"]
+idle = false
+[[bind]]
+b = "square"
+do = "pad:x"
+t = "hold: put away"
+in = ["item", "grenade", "pen", "medical", "tool", "tractor", "melee"]
+
+# ---- tractor beam: two beams on R1 and L1, triggers for distance, the finger turns the load ----
+# No L1 extras with the beam in hand.
+[[bind]]
+b = "r1"
+do = "mouse:left"
+t = "Left MB"
+in = ["tractor"]
+[[bind]]
+b = "l1"
+do = "mouse:right"
+t = "Right MB"
+in = ["tractor"]
+[[bind]]
+b = "r2"
+do = "none"
+t = "push away (deeper: faster)"
+in = ["tractor"]
+[[bind]]
+b = "l2"
+do = "none"
+t = "pull closer"
+in = ["tractor"]
+[[bind]]
+b = "up"
+do = "layer:rotate"
+t = "hold: Rotate Obj"
+in = ["tractor"]
+[[bind]]
+b = "right"
+how = "tap"
+do = "none"
+t = ""
+in = ["tractor"]
+idle = false
+[[bind]]
+b = "left"
+how = "tap"
+do = "key:b"
+t = "tractor mode"
+in = ["tractor"]
+
+# ---- everywhere ----
+# Swiping the touchpad moves the mouse; pressing it clicks.
+# The touchpad is the mouse in the interaction menu (Triangle held), on screens with a cursor, in the
+# game's menu and in the keys layer; a press there is a click. Elsewhere it does the situation's actions.
+# The game does not say which screens are open, so "screen:" marks the buttons that open them.
+# L1 + touchpad flips the role, should the two get out of step.
+[[bind]]
+b = "l1+touchpad"
+do = "screen:flip"
+t = "touchpad aim on / off"
+idle = false
+[[bind]]
+b = "triangle"
+do = "key:f"
+t = "interaction / hold: menu, 3 s locks"
+game = "player_choice/pc_interaction_mode"
+[[bind]]
+b = "l1+triangle"
+do = "screen:i"
+t = "inventory"
+in = ["foot", "eva", "seated", "safe"]
+game = "player_choice/pc_pit_inventory"
+[[bind]]
+b = "l1+circle"
+do = "key:y"
+t = "hold: leave seat"
+in = ["ship", "turret", "car", "seated"]
+[[bind]]
+b = "create"
+how = "tap"
+do = "key:f4"
+t = "change view"
+idle = false
+[[bind]]
+b = "create"
+how = "hold"
+do = "layer:camera"
+t = ""
+idle = false
+
+# Where there is no med pen to take, Mute is the right mouse button.
+
+# ---- on foot ----
+[[bind]]
+b = "left"
+how = "hold"
+do = "key:4"
+t = "med wheel"
+in = ["foot", "eva"]
+game = "player_choice/pc_qs_consumables"
+[[bind]]
+b = "down"
+how = "x2"
+do = "key:4"
+t = ""
+in = ["foot", "eva"]
+game = "player_choice/pc_qs_consumables"
+[[bind]]
+b = "r2"
+do = "pad:r2"
+t = "fire"
+in = ["weapon"]
+[[bind]]
+b = "l2"
+do = "pad:l2"
+t = "aim"
+in = ["weapon"]
+[[bind]]
+b = "square"
+do = "key:r"
+t = "reload / hold: holster / 2x: repool"
+in = ["weapon"]
+[[bind]]
+b = "l1+create"
+do = "firemode:app"
+t = ""
+in = ["weapon"]
+idle = false
+[[bind]]
+b = "r2"
+do = "pad:r2"
+t = "use"
+in = ["tool"]
+[[bind]]
+b = "up"
+do = "key:1"
+t = "rifle / hold: wheel"
+in = ["foot", "eva"]
+game = "player_choice/pc_qs_weapons_pit_primary"
+[[bind]]
+b = "right"
+how = "tap"
+do = "key:3"
+t = "pistol"
+in = ["foot", "eva"]
+game = "player/select_sidearm_pit"
+
+[[bind]]
+b = "right"
+how = "hold"
+do = "key:g"
+t = "grenade wheel"
+in = ["foot", "eva"]
+game = "player_choice/pc_qs_grenades"
+[[bind]]
+b = "down"
+how = "tap"
+do = "pad:down"
+t = "gadget / 2x: med pen / hold: wheel"
+in = ["foot", "eva"]
+[[bind]]
+b = "down"
+how = "hold"
+do = "key:2"
+t = ""
+in = ["foot", "eva"]
+idle = false
+[[bind]]
+b = "back-left"
+how = "tap"
+do = "key:lctrl"
+t = "crouch"
+in = ["foot"]
+game = "player/crouch"
+
+[[bind]]
+b = "back-left"
+how = "hold"
+do = "key:c"
+t = "prone"
+in = ["foot"]
+game = "player/prone"
+[[bind]]
+b = "back-right"
+do = "key:space"
+t = "jump"
+in = ["foot"]
+game = "player/jump"
+[[bind]]
+b = "fn-left"
+do = "key:q"
+t = "lean left"
+in = ["weapon", "tool", "tractor"]
+game = "player/leanleft"
+[[bind]]
+b = "fn-right"
+do = "key:e"
+t = "lean right"
+in = ["weapon", "tool", "tractor"]
+game = "player/leanright"
+[[bind]]
+b = "l3"
+do = "pad:ls"
+t = "sprint"
+in = ["foot"]
+[[bind]]
+b = "r3"
+do = "none"
+t = ""
+in = ["foot"]
+idle = false
+[[bind]]
+b = "circle"
+do = "key:esc"
+t = "back"
+in = ["foot", "eva"]
+# In a ship L1 is the app's alone: passed on, the game turns the sticks to strafing while it is held,
+# and Fn and the paddles strafe already.
+[[bind]]
+b = "l1"
+do = "none"
+t = ""
+in = ["ship"]
+[[bind]]
+b = "l1"
+do = "pad:lb"
+t = ""
+
+# ---- EVA ----
+# Extras: hold L1 and the HUD shows these. Keys are the game's defaults.
+[[bind]]
+b = "l1+right"
+do = "key:u"
+t = "laser / light"
+in = ["weapon"]
+game = "player/weapon_auxiliary_action"
+[[bind]]
+b = "l1+left"
+do = "key:t"
+t = "flashlight"
+in = ["foot", "eva"]
+game = "player/toggle_flashlight"
+[[bind]]
+b = "l1+cross"
+do = "key:lalt+h"
+t = "helmet"
+in = ["foot", "eva"]
+game = "player/toggleAttachHelmet"
+[[bind]]
+b = "l1+r3"
+do = "key:lalt+x"
+t = "wipe visor"
+in = ["foot", "eva"]
+game = "player/visor_wipe"
+[[bind]]
+b = "back-left"
+do = "key:lctrl"
+t = "strafe down"
+in = ["eva"]
+[[bind]]
+b = "back-right"
+do = "key:space"
+t = "strafe up"
+in = ["eva"]
+[[bind]]
+b = "l3"
+do = "pad:ls"
+t = "boost"
+in = ["eva"]
+
+# ---- mining, salvage, scanning, missiles ----
+[[bind]]
+b = "r1"
+do = "pad:rb"
+t = "laser on / off"
+in = ["mining"]
+how = "tap"
+[[bind]]
+b = "r2"
+do = "pad:r2"
+t = "laser power +"
+in = ["mining"]
+[[bind]]
+b = "l2"
+do = "pad:l2"
+t = "laser power -"
+in = ["mining"]
+[[bind]]
+b = "r1"
+do = "pad:rb"
+t = "fire salvage"
+in = ["salvage"]
+how = "tap"
+[[bind]]
+b = "r2"
+do = "pad:r2"
+t = "fire"
+in = ["missiles"]
+[[bind]]
+b = "l2"
+do = "pad:l2"
+t = "next missile"
+in = ["missiles"]
+[[bind]]
+b = "r2"
+do = "pad:r2"
+t = "scan focus +"
+in = ["scanning"]
+[[bind]]
+b = "l2"
+do = "pad:l2"
+t = "scan focus -"
+in = ["scanning"]
+[[bind]]
+b = "r2"
+do = "pad:r2"
+t = "fire / hold: quantum jump"
+in = ["ship"]
+[[bind]]
+b = "l2"
+do = "pad:l2"
+t = "aim"
+in = ["ship"]
+[[bind]]
+b = "cross"
+how = "tap"
+do = "none"
+t = ""
+in = ["ship"]
+[[bind]]
+b = "cross"
+how = "hold"
+after = 0.2
+do = "key:x"
+t = "spacebrake"
+in = ["ship"]
+game = "spaceship_movement/v_space_brake"
+[[bind]]
+b = "cross"
+how = "x2"
+do = "longkey:b"
+cmd = "v_master_mode_cycle"
+t = "master mode"
+in = ["ship"]
+game = "spaceship_movement/v_master_mode_cycle_long"
+[[bind]]
+b = "square"
+how = "tap"
+do = "key:h"
+t = "decoy"
+in = ["ship", "car"]
+game = "spaceship_defensive/v_weapon_countermeasure_decoy_launch"
+[[bind]]
+b = "square"
+how = "hold"
+do = "key:j"
+t = "noise"
+in = ["ship", "car"]
+game = "spaceship_defensive/v_weapon_countermeasure_noise_launch"
+[[bind]]
+b = "circle"
+do = "pad:b"
+t = "decouple"
+in = ["ship"]
+idle = false
+# Looking round, in the outside view as well, with both thumbs on the sticks: the game's free look key stays down.
+[[bind]]
+b = "back-left+back-right"
+do = "key:z"
+t = "look around"
+in = ["ship"]
+game = "spaceship_view/v_view_freelook_mode"
+[[bind]]
+b = "l3"
+do = "key:lshift"
+t = "boost"
+in = ["ship"]
+game = "spaceship_movement/v_afterburner"
+[[bind]]
+b = "r2"
+do = "pad:r2"
+t = "fire"
+in = ["turret"]
+[[bind]]
+b = "l2"
+do = "pad:l2"
+t = "zoom"
+in = ["turret"]
+[[bind]]
+b = "circle"
+do = "pad:x"
+t = "gyro"
+in = ["turret"]
+[[bind]]
+b = "cross"
+do = "none"
+t = ""
+in = ["turret"]
+[[bind]]
+b = "l3"
+do = "pad:ls"
+t = "turn limiter"
+in = ["turret"]
+
+# ---- ground vehicle: left stick steers only, right stick aims (as mouse) ----
+[[bind]]
+b = "r2"
+do = "none"
+t = "accelerate"
+in = ["car"]
+[[bind]]
+b = "l2"
+do = "none"
+t = "brake / reverse"
+in = ["car"]
+[[bind]]
+b = "back-right"
+do = "mouse:left"
+t = "fire turret"
+in = ["car"]
+[[bind]]
+b = "back-left"
+do = "key:x"
+t = "handbrake"
+in = ["car"]
+[[bind]]
+b = "l3"
+do = "key:lshift"
+t = "boost"
+in = ["car"]
+# ---- keys and mouse layer (Create, stays until pressed again) ----
+# ---- camera layer (hold Create) ----
+[[bind]]
+b = "create"
+do = "layer:camera"
+t = ""
+layer = "camera"
+[[bind]]
+b = "triangle"
+do = "key:nummul"
+t = "reset view"
+layer = "camera"
+game = "player_choice/pc_interaction_mode"
+[[bind]]
+b = "r2"
+do = "none"
+t = "zoom in (deeper: faster)"
+layer = "camera"
+[[bind]]
+b = "l2"
+do = "none"
+t = "zoom out"
+layer = "camera"
+[[bind]]
+b = "square"
+do = "key:uparrow"
+t = "camera forward"
+layer = "camera"
+[[bind]]
+b = "cross"
+do = "key:downarrow"
+t = "camera back"
+layer = "camera"
+[[bind]]
+b = "touchpad"
+do = "layer:advcam"
+t = "advanced camera"
+layer = "camera"
+[[bind]]
+b = "fn-left"
+do = "key:f4+num1"
+t = "view 1"
+layer = "camera"
+[[bind]]
+b = "fn-right"
+do = "key:f4+num2"
+t = "view 2"
+layer = "camera"
+[[bind]]
+b = "back-left"
+do = "key:f4+num3"
+t = "view 3"
+layer = "camera"
+
+# ---- the camera's own panel (Options held, press the touchpad): F4 is held for you ----
+[[bind]]
+b = "back-right"
+do = "key:f4+num4"
+t = "view 4"
+layer = "camera"
+[[bind]]
+b = "ls-up"
+do = "key:uparrow"
+t = "move forward"
+layer = "advcam"
+
+[[bind]]
+b = "ls-down"
+do = "key:downarrow"
+t = "move back"
+layer = "advcam"
+
+[[bind]]
+b = "ls-left"
+do = "key:leftarrow"
+t = "move left"
+layer = "advcam"
+
+[[bind]]
+b = "ls-right"
+do = "key:rightarrow"
+t = "move right"
+layer = "advcam"
+
+[[bind]]
+b = "r1"
+do = "key:pgup"
+t = "raise"
+layer = "advcam"
+
+[[bind]]
+b = "l1"
+do = "key:pgdn"
+t = "lower"
+layer = "advcam"
+
+[[bind]]
+b = "r2"
+do = "key:numplus"
+t = "field of view +"
+layer = "advcam"
+
+[[bind]]
+b = "l2"
+do = "key:numminus"
+t = "field of view -"
+layer = "advcam"
+
+[[bind]]
+b = "square"
+do = "key:home"
+t = "depth of field +"
+layer = "advcam"
+
+[[bind]]
+b = "cross"
+do = "key:end"
+t = "depth of field -"
+layer = "advcam"
+
+[[bind]]
+b = "triangle"
+do = "key:nummul"
+t = "reset view"
+layer = "advcam"
+
+[[bind]]
+b = "options"
+do = "key:num0"
+t = "clear saved views"
+layer = "advcam"
+
+[[bind]]
+b = "circle"
+do = "screen:back"
+t = "back"
+layer = "advcam"
+
+[[bind]]
+b = "up"
+do = "key:num1"
+t = "view 1 / hold: save"
+layer = "advcam"
+
+[[bind]]
+b = "right"
+do = "key:num2"
+t = "view 2 / hold: save"
+layer = "advcam"
+
+[[bind]]
+b = "down"
+do = "key:num3"
+t = "view 3 / hold: save"
+layer = "advcam"
+
+[[bind]]
+b = "left"
+do = "key:num4"
+t = "view 4 / hold: save"
+layer = "advcam"
+
+# ---- mobiGlas and the star map, when opened from the pad: nothing else works ----
+[[bind]]
+b = "up"
+do = "layer:rotate"
+t = ""
+layer = "rotate"
+
+[[bind]]
+b = "touchpad"
+do = "none"
+t = "turn: fine"
+layer = "rotate"
+
+[[bind]]
+b = "rs-up"
+do = "none"
+t = "turn"
+layer = "rotate"
+
+[[bind]]
+b = "r2"
+do = "none"
+t = "roll (deeper: faster)"
+layer = "rotate"
+
+[[bind]]
+b = "l2"
+do = "none"
+t = "roll other way"
+layer = "rotate"
+
+[[bind]]
+b = "r1"
+do = "mouse:left"
+t = "Left MB"
+layer = "rotate"
+
+[[bind]]
+b = "l1"
+do = "mouse:right"
+t = "Right MB"
+layer = "rotate"
+
+[[bind]]
+b = "fn-left"
+do = "key:q"
+t = "lean left"
+layer = "rotate"
+game = "player/leanleft"
+
+[[bind]]
+b = "fn-right"
+do = "key:e"
+t = "lean right"
+layer = "rotate"
+game = "player/leanright"
+
+# ---- the app's own guess at the torch, turned over by hand when out of step ----
+[[bind]]
+b = "l1+left+options"
+do = "mark:torch"
+t = "switch shown state"
+in = ["foot", "eva"]
+idle = false
+[[bind]]
+b = "l1+right+options"
+do = "mark:laser"
+t = "switch shown state"
+in = ["weapon"]
+idle = false
+
+# ---- PS: a tap is mobiGlas; held for a moment, its menu stays up until you pick or press PS again ----
+[[bind]]
+b = "ps"
+how = "tap"
+do = "screen:f1"
+t = ""
+game = "player/mobiglas"
+[[bind]]
+b = "mute"
+do = "layer:comms"
+t = ""
+idle = false
+[[bind]]
+b = "mute"
+do = "layer:comms"
+t = ""
+layer = "comms"
+[[bind]]
+b = "square"
+do = "key:lbracket"
+t = "accept"
+layer = "comms"
+game = "default/notification_accept"
+[[bind]]
+b = "circle"
+do = "key:rbracket"
+t = "reject"
+layer = "comms"
+game = "default/notification_decline"
+[[bind]]
+b = "cross"
+do = "none"
+t = "talk to Claude"
+layer = "comms"
+[[bind]]
+b = "triangle"
+do = "key:lalt+numplus"
+t = "hold: proximity voice"
+layer = "comms"
+game = "player_input_optical_tracking/foip_pushtotalk_proximity"
+[[bind]]
+b = "r1"
+do = "voice"
+t = "hold: voice command"
+layer = "comms"
+game = "sc-edge/voice"
+[[bind]]
+b = "up"
+do = "chat:enter"
+t = "enter or type"
+layer = "comms"
+[[bind]]
+b = "down"
+do = "key:f12"
+t = "show chat"
+layer = "comms"
+game = "default/toggle_chat"
+[[bind]]
+b = "r2"
+do = "wheel:up"
+t = "scroll up"
+layer = "comms"
+[[bind]]
+b = "l2"
+do = "wheel:down"
+t = "scroll down"
+layer = "comms"
+
+# ---- the star map ----
+[[bind]]
+b = "square"
+do = "mouse:right"
+t = "right click"
+in = ["menu", "safe"]
+
+# ---- ship: hold R1, a face button, then the D-pad ----
+[[bind]]
+b = "r1+cross+up"
+do = "key:f6"
+t = "increase"
+in = ["ship", "car"]
+idle = false
+[[bind]]
+b = "r1+cross+down"
+do = "key:lalt+f6"
+t = "decrease"
+in = ["ship", "car"]
+idle = false
+[[bind]]
+b = "r1+cross+left"
+do = "longkey:f6"
+t = "max"
+in = ["ship", "car"]
+idle = false
+[[bind]]
+b = "r1+cross+right"
+do = "key:f8"
+t = "reset power"
+in = ["ship", "car"]
+idle = false
+[[bind]]
+b = "r1+circle+up"
+do = "key:f7"
+t = "increase"
+in = ["ship", "car"]
+idle = false
+[[bind]]
+b = "r1+circle+down"
+do = "key:lalt+f7"
+t = "decrease"
+in = ["ship", "car"]
+idle = false
+[[bind]]
+b = "r1+circle+left"
+do = "longkey:f7"
+t = "max"
+in = ["ship", "car"]
+idle = false
+[[bind]]
+b = "r1+circle+right"
+do = "key:f8"
+t = "reset power"
+in = ["ship", "car"]
+idle = false
+[[bind]]
+b = "r1+square+up"
+do = "key:f5"
+t = "increase"
+in = ["ship", "car"]
+idle = false
+[[bind]]
+b = "r1+square+down"
+do = "key:lalt+f5"
+t = "decrease"
+in = ["ship", "car"]
+idle = false
+[[bind]]
+b = "r1+square+left"
+do = "longkey:f5"
+t = "max"
+in = ["ship", "car"]
+idle = false
+[[bind]]
+b = "r1+square+right"
+do = "key:f8"
+t = "reset power"
+in = ["ship", "car"]
+idle = false
+[[bind]]
+b = "back-left"
+do = "key:q"
+t = "strafe left"
+in = ["ship"]
+[[bind]]
+b = "back-right"
+do = "key:e"
+t = "strafe right"
+in = ["ship"]
+[[bind]]
+b = "fn-left"
+do = "key:lctrl"
+t = "strafe down"
+in = ["ship"]
+[[bind]]
+b = "fn-right"
+do = "key:space"
+t = "strafe up"
+in = ["ship"]
+
+# ---- ship: R1 alone never reaches the game (mining and salvage above keep it) ----
+[[bind]]
+b = "r1"
+do = "none"
+t = ""
+in = ["ship", "car"]
+[[bind]]
+b = "r1"
+how = "x2"
+do = "mouse:middle"
+t = "switch submode"
+in = ["ship", "car"]
+
+# ---- ship: gun groups by the wheel (the game's own next and previous), one step a press ----
+[[bind]]
+b = "r1+right"
+do = "step:down"
+t = "next gun group"
+in = ["ship", "car"]
+[[bind]]
+b = "r1+left"
+do = "step:up"
+t = "previous group"
+in = ["ship", "car"]
+
+# ---- ship: a finger up or down the touchpad sets the speed limiter (Left Alt + wheel, map.rs) ----
+[[bind]]
+b = "touchpad"
+do = "none"
+t = "swipe: speed limit"
+in = ["ship"]
+
+# ---- the two pad menus (menu.rs): these rows only say where they are ----
+[[bind]]
+b = "r1+touchpad"
+do = "none"
+t = "ship setup menu"
+in = ["ship"]
+idle = false
+
+[[bind]]
+b = "touchpad"
+do = "none"
+t = "options menu"
+layer = "comms"
