@@ -39,16 +39,16 @@ impl Speaker {
         if part.is_empty() {
             return None;
         }
-        Self::on(devices().iter().position(|n| n.to_lowercase().contains(&part))? as u32)
+        Self::on(devices().iter().position(|n| n.to_lowercase().contains(&part))? as u32, 48_000)
     }
 
     /// Where Windows plays everything else at this moment.
-    fn usual() -> Option<Self> {
-        Self::on(WAVE_MAPPER)
+    pub fn usual(rate: u32) -> Option<Self> {
+        Self::on(WAVE_MAPPER, rate)
     }
 
-    fn on(id: u32) -> Option<Self> {
-        let format = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: 48_000, nAvgBytesPerSec: 96_000, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
+    fn on(id: u32, rate: u32) -> Option<Self> {
+        let format = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: rate, nAvgBytesPerSec: rate * 2, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
         let mut at: HWAVEOUT = unsafe { std::mem::zeroed() };
         let ok = unsafe { waveOutOpen(&mut at, id, &format, 0, 0, CALLBACK_NULL) } == 0;
         ok.then_some(Speaker { at, playing: VecDeque::new(), talking: false })
@@ -92,7 +92,7 @@ impl Talker {
             let mut next = words.recv().ok();
             while let Some(line) = next.take() {
                 // Opened for each line: the device may be another one by now. Dropped, it falls silent.
-                if let Some(mut at) = Speaker::usual() {
+                if let Some(mut at) = Speaker::usual(48_000) {
                     at.send(line);
                     while !at.playing.is_empty() && next.is_none() {
                         next = words.recv_timeout(std::time::Duration::from_millis(20)).ok();
@@ -108,6 +108,16 @@ impl Talker {
     /// Says it now, in place of what was being said.
     pub fn say(&self, words: Vec<i16>) {
         let _ = self.0.send(words);
+    }
+}
+
+impl super::aloud::Out for Speaker {
+    fn send(&mut self, sound: Vec<i16>) {
+        Speaker::send(self, sound);
+    }
+    fn busy(&mut self) -> bool {
+        self.tidy();
+        !self.playing.is_empty()
     }
 }
 

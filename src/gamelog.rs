@@ -151,7 +151,7 @@ impl Hand {
             }
         } else if port == "Body_ItemPort" {
             // The character loads anew, with everything listed again.
-            *self = Hand { reloads: self.reloads, era: self.era + 1, bags: self.bags, bag_open: self.bag_open, ..Hand::default() };
+            *self = Hand { reloads: self.reloads, era: self.era + 1, bags: self.bags, bag_open: self.bag_open, vr: self.vr, theater: self.theater, ..Hand::default() };
         } else if port.starts_with("wep_") || port.starts_with("utility_attach_") {
             self.parent = Some(id.to_owned());
             if is_held {
@@ -305,7 +305,8 @@ mod tests {
         h.line("<2026-12-30T22:22:36.855Z> [OpenXR] Theater Mode: DISABLED -> ENABLED");
         assert!(h.held().theater);
         h.clear();
-        assert!(h.held().vr, "an empty hand takes no headset off");
+        h.line(&attach("body_01", 1, "Body_ItemPort"));
+        assert!(h.held().vr && h.held().theater, "an empty hand or a new character takes no headset off");
         h.line("<2026-12-30T22:25:40.928Z> [OpenXR] Theater Mode: ENABLED -> DISABLED");
         assert_eq!((h.held().vr, h.held().theater), (true, false));
         h.line("<2026-12-30T22:40:00.000Z> [OpenXR] VR: ENABLED -> DISABLED");

@@ -1277,14 +1277,17 @@ impl Mapper {
         let paddles = [buttons::bit("back-left"), buttons::bit("back-right")];
         let both = paddles[0] | paddles[1];
         let open = self.panel_open() && !self.off;
+        // In zero-g both brake, and one alone thrusts: no thrust and none of its keys just before the brake's.
+        let floats = self.place.context == Context::Eva && !self.off;
+        let together = floats && input.buttons & both == both;
         for (n, bit) in paddles.into_iter().enumerate() {
             if input.buttons & bit != 0 {
                 let since = *self.paddle_since[n].get_or_insert(t);
-                if open && t - since < TOGETHER {
+                if (open || floats && !together) && t - since < TOGETHER {
                     held &= !bit;
                 }
             } else if let Some(since) = self.paddle_since[n].take() {
-                if open && t - since < TOGETHER {
+                if (open || floats) && t - since < TOGETHER {
                     self.paddle_until[n] = t + PULSE;
                 }
             }

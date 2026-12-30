@@ -50,8 +50,8 @@ fn every_setting_the_app_reads_is_on_a_page() {
     let mut read = 0;
     for word in code.split('"') {
         let Some((page, key)) = word.split_once('.') else { continue };
-        // "hud.toml" and "hud.js" are files.
-        if !name(key) || ["toml", "js"].contains(&key) || !all.iter().any(|p| p.id == page) {
+        // "hud.toml", "hud.js" and "voice.bin" are files.
+        if !name(key) || ["toml", "js", "bin"].contains(&key) || !all.iter().any(|p| p.id == page) {
             continue;
         }
         read += 1;

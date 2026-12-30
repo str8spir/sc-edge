@@ -84,12 +84,17 @@ struct Talk {
     changed: Option<Instant>,
     /// An answer has come that the pad has not told yet.
     arrived: bool,
+    /// Come in since it was last asked for, to be read aloud.
+    aloud: Vec<String>,
     /// Bumped by "clear": an answer still on its way is for a talk that is gone.
     era: u32,
 }
 
 impl Talk {
     fn say(&mut self, mine: bool, text: String) {
+        if !mine {
+            self.aloud.push(text.split("\n\nSources:").next().unwrap_or_default().to_owned());
+        }
         self.shown.push((mine, text));
         if self.shown.len() > 40 {
             self.shown.remove(0);
@@ -405,6 +410,11 @@ impl Desk {
         self.told = now;
         let turns: Vec<Value> = t.shown.iter().map(|(mine, text)| json!({ "mine": mine, "text": text })).collect();
         self.settings.publish("helper", json!({ "turns": turns, "busy": t.busy, "picture": self.last.as_ref().map(|l| l.1) }));
+    }
+
+    /// Answers and complaints since the last time this was asked, to be read aloud.
+    pub fn take_aloud(&self) -> Vec<String> {
+        self.talk.lock().map(|mut t| std::mem::take(&mut t.aloud)).unwrap_or_default()
     }
 
     /// For the box in the game: a number that changes with what it shows, and the latest question and answer

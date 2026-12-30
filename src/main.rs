@@ -77,6 +77,8 @@ fn main() {
         Ok(End::Quit) => {}
         Ok(End::Again(switches)) => desk::again(&switches),
         Err(e) => {
+            // Nothing sends the buttons now, so the Edge must not stay hidden from a restart before.
+            let _ = give_back(&home, |_| {});
             desk::tell(&e);
             std::process::exit(1);
         }
@@ -155,13 +157,6 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         }
     }
 
-    // The copy that started this one left the Edge hidden, for the game not to take it in between.
-    let kept = desk::has(desk::AFTER) && home.hidden().is_file();
-    if kept {
-        notes.say("The Edge was kept hidden over the restart.");
-    } else if let Err(e) = give_back(home, |s| notes.say(s)) {
-        notes.say(&format!("WARNING: {e}"));
-    }
     if let Err(e) = look::set_up(&user) {
         notes.say(&format!("The sc-user folder could not be made: {e}"));
     }
@@ -169,6 +164,13 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
     let settings = Settings::open(&home::pages(&dir), &user.join("settings"), |e| notes.say(&e));
     older(&settings, &c);
     take_up(&mut c, &settings);
+    // The copy that started this one left the Edge hidden, for the game not to take it in between. One that sends no
+    // buttons, or hides nothing, gives it back: the game would have no controller at all.
+    if desk::has(desk::AFTER) && home.hidden().is_file() && (demo || c.controls && c.hide_pad) {
+        notes.say("The Edge was kept hidden over the restart.");
+    } else if let Err(e) = give_back(home, |s| notes.say(s)) {
+        notes.say(&format!("WARNING: {e}"));
+    }
     // The game's D-BOX feed. The game looks for it as it starts.
     let (feed_say, feed) = std::sync::mpsc::channel::<Said>();
     let mut feeding = None::<dbox::server::Recorder>;
@@ -318,6 +320,8 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
     let mut learned = String::new();
     let mut tuned = None::<(u64, usize, usize)>;
     let (mut trying, mut applied, mut told_live) = (None::<(usize, f64)>, 0u64, f64::MIN);
+    // When the last note was, in a test that a note started.
+    let mut by_note = None::<f64>;
     let mut test = if desk::has("--test") { Some(new_test(home, the_log(&c), &feeding, &notes)?) } else { None };
     let mut chord = testing::Chord::default();
     let commands = sc_edge::voice::commands::read(sc_edge::voice::commands::BUILT_IN)?;
@@ -379,6 +383,15 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
     let mut try_voice = false;
     #[cfg(windows)]
     let talker = sc_edge::voice::speaker::Talker::start();
+    // Reads answers aloud, once its files are there.
+    #[cfg(windows)]
+    let voice_of = || {
+        let to = notes.clone();
+        sc_edge::voice::aloud::Aloud::start(&user.join("voice"), sc_edge::voice::speaker::Speaker::usual, move |e| to.say(&e))
+    };
+    #[cfg(not(windows))]
+    let voice_of = || None::<sc_edge::voice::aloud::Aloud>;
+    let mut aloud = voice_of();
     let mut told_lamps = ([0; 10], None);
     let mut told_effects = None;
     let mut walk = demo::Walk::default();
@@ -447,7 +460,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
                         Err(e) => notes.say(&format!("WARNING: no test: {e}")),
                     },
                 },
-                "commands" | "dictation" if !fetching.iter().any(|f| f.way().id == command.name && f.way().end.is_none()) => {
+                "commands" | "dictation" | "aloud" if !fetching.iter().any(|f| f.way().id == command.name && f.way().end.is_none()) => {
                     if let Some(set) = fetch::set(&command.name) {
                         notes.say(&format!("Voice files ({}): the download starts.", set.id));
                         fetching.retain(|f| f.way().id != set.id);
@@ -555,6 +568,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
                 match way.end {
                     Some(Err(e)) => notes.say(&format!("Voice files ({}): {e}", way.id)),
                     _ if way.id == "commands" => ears = hear(),
+                    _ if way.id == "aloud" => aloud = voice_of(),
                     _ => {
                         better = writer();
                         if let Some(b) = &better {
@@ -624,6 +638,10 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
                 // No buttons of the app's: the game then has the Edge alone, not everything twice.
                 Err(e) => {
                     notes.say(&format!("WARNING: THE APP'S BUTTONS ARE OFF, because {e}."));
+                    // Also what the copy before this one handed over.
+                    if let Err(e) = give_back(home, |_| {}) {
+                        notes.say(&format!("WARNING: {e}"));
+                    }
                     notes.say("The game gets your Edge as it is. Haptics and the HUD still run.");
                     refused = Some(e);
                 }
@@ -743,7 +761,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
                 "game": { "key": game.is_some(), "fits": real.is_some(), "says": status },
                 "log": log.lock().unwrap_or_else(|e| e.into_inner()).found,
                 "dbox": { "wanted": c.dbox, "listens": feeding.is_some(), "fed": fed_at.is_some() },
-                "voice": { "commands": voice("commands", ears.is_some()), "dictation": voice("dictation", better.as_ref().is_some_and(|b| !b.broken())) },
+                "voice": { "commands": voice("commands", ears.is_some()), "dictation": voice("dictation", better.as_ref().is_some_and(|b| !b.broken())), "aloud": voice("aloud", aloud.as_ref().is_some_and(|a| !a.broken())) },
                 "test": test.as_ref().and_then(|t| t.dir.file_name()).map(|n| n.to_string_lossy()),
             }));
             settings.publish("clips", clips.status(t));
@@ -772,10 +790,22 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         if matches!(chorded, testing::Act::Start) && test.is_none() && !demo {
             match new_test(home, the_log(&c), &feeding, &notes) {
                 Ok(session) => {
-                    notes.say("Test mode started by your note.");
+                    notes.say("Test mode started by your note. It ends by itself twenty minutes after the last one.");
                     test = Some(session);
+                    by_note = Some(t);
                 }
                 Err(e) => notes.say(&format!("WARNING: your note could not be kept: {e}")),
+            }
+        }
+        if by_note.is_some() && matches!(chorded, testing::Act::Start) {
+            by_note = Some(t);
+        }
+        if test.is_none() || by_note.is_some_and(|last| t - last > 1200.0 && test.as_ref().is_some_and(|s| !s.recording())) {
+            if by_note.take().is_some() && test.take().is_some() {
+                if let Some(feed) = &feeding {
+                    feed.record(None);
+                }
+                notes.say("Test mode ended: no note for twenty minutes.");
             }
         }
         if let Some(test) = &mut test {
@@ -1413,6 +1443,38 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
                 }
                 if let Some(test) = &mut test {
                     test.event("co-pilot", &format!("{say:?}{}", if on_pad { " on the pad" } else { "" }));
+                }
+            }
+        }
+        // What came in as an answer, read aloud; your own voice comes first.
+        let hear_it = !settings.take("voice", |n| n == "aloud-try").is_empty();
+        let mut answers = test.as_mut().map(|t| t.take_aloud()).unwrap_or_default();
+        answers.extend(helper.take_aloud());
+        let wanted = match settings.text("voice.aloud").as_str() {
+            "always" => true,
+            "in-headset" => held.vr,
+            _ => false,
+        };
+        if !wanted {
+            answers.clear();
+        }
+        if hear_it {
+            answers = vec!["Answers sound like this. Hold any talk button and I am quiet.".to_owned()];
+        }
+        if let Some(a) = &aloud {
+            use sc_edge::voice::aloud::{How, VOICES};
+            if mic_on || hear_it {
+                a.stop();
+            }
+            for text in &answers {
+                let voice = settings.text("voice.aloud_voice");
+                a.say(text, How {
+                    voice: VOICES.iter().position(|v| *v == voice).unwrap_or(0),
+                    speed: settings.number("voice.aloud_speed") as f32 / 100.0,
+                    loud: settings.number("voice.aloud_volume") as f32 / 100.0,
+                });
+                if let Some(test) = &mut test {
+                    test.event("aloud", text);
                 }
             }
         }

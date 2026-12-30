@@ -2,6 +2,7 @@
 //! The microphone is on only while you hold one of the two buttons. A voice command is one held press, one
 //! phrase, one key: nothing is chained, repeated or started by the app on its own.
 
+pub mod aloud;
 pub mod commands;
 pub mod dictate;
 pub mod parakeet;

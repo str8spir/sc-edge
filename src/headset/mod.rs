@@ -9,6 +9,8 @@ pub mod knee;
 pub mod stage;
 #[cfg(windows)]
 pub mod steam;
+#[cfg(windows)]
+pub mod texture;
 
 use crate::draw::Picture;
 use stage::Stage;

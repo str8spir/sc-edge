@@ -1,7 +1,7 @@
 //! The HUD as a SteamVR overlay: a picture SteamVR lays over whatever runs in it.
 //! Nothing goes into the game. It needs the game to run through SteamVR, and openvr_api.dll beside the app.
 
-use super::{stage::Frame, Headset, Options};
+use super::{stage::Frame, texture::Textures, Headset, Options};
 use std::ffi::{c_char, c_void, CStr};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
@@ -25,7 +25,10 @@ const ON_DEVICE: usize = 35;
 const SHOW: usize = 43;
 const HIDE: usize = 44;
 const POLL: usize = 49;
+const TEXTURE: usize = 61;
 const RAW: usize = 63;
+// In IVRSystem_026's table: the graphics card the headset hangs on.
+const CARD: usize = 8;
 
 const APP_OVERLAY: i32 = 2;
 const APP_BACKGROUND: i32 = 3;
@@ -49,6 +52,26 @@ macro_rules! call {
     ($table:expr, $at:expr, fn($($t:ty),*) -> $r:ty, $($a:expr),*) => {
         std::mem::transmute::<usize, unsafe extern "system" fn($($t),*) -> $r>(*$table.add($at))($($a),*)
     };
+}
+
+/// openvr_capi.h's Texture_t; the kind and the colours are left at 0, Direct3D and "as the format says".
+#[repr(C)]
+struct Texture {
+    handle: *mut c_void,
+    kind: i32,
+    colours: i32,
+}
+
+/// The number of the graphics card the headset hangs on.
+unsafe fn card(api: &Api) -> Option<u32> {
+    let mut error = 0;
+    let table = (api.interface)(c"FnTable:IVRSystem_026".as_ptr(), &mut error);
+    if error != 0 || table.is_null() {
+        return None;
+    }
+    let mut n = -1i32;
+    call!(table, CARD, fn(*mut i32) -> (), &mut n);
+    u32::try_from(n).ok()
 }
 
 /// Where the overlay goes, as SteamVR takes it: three rows of a turn and a shift, seen from the head.
@@ -85,6 +108,13 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
     let mut size = (1.0f32, 0usize, 0usize, 1usize);
     let mut sent = Instant::now();
     let mut told = false;
+    let mut textures = match Textures::new(card(api)) {
+        Ok(t) => Some(t),
+        Err(e) => {
+            say(&format!("Headset: no texture for the HUD ({e}), so it may flicker."));
+            None
+        }
+    };
     loop {
         let mut event = [0u32; 16];
         while call!(table, POLL, fn(u64, *mut u32, u32) -> bool, handle, event.as_mut_ptr(), std::mem::size_of_val(&event) as u32) {
@@ -97,10 +127,10 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
         let (options, new): (Options, Option<Frame>) = {
             let mut s = headset.lock();
             let n = s.stage.version(Instant::now());
-            // Not more than twenty pictures a second: SteamVR takes them slowly.
-            let new = (n != seen && sent.elapsed() >= Duration::from_millis(50)).then(|| {
+            // Not more than thirty pictures a second.
+            let new = (n != seen && sent.elapsed() >= Duration::from_millis(33)).then(|| {
                 seen = n;
-                s.stage.frame()
+                s.stage.steady()
             });
             (s.options, new)
         };
@@ -133,7 +163,22 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
             placed = Some(now);
         }
         if let Some(mut p) = picture {
-            let e = call!(table, RAW, fn(u64, *mut c_void, u32, u32, u32) -> i32, handle, p.rgba.as_mut_ptr().cast(), p.w as u32, p.h as u32, 4);
+            let mut done = false;
+            if let Some(t) = &mut textures {
+                let e = match t.take(&p) {
+                    Ok(handle_of) => {
+                        let texture = Texture { handle: handle_of, kind: 0, colours: 0 };
+                        call!(table, TEXTURE, fn(u64, *const Texture) -> i32, handle, &texture)
+                    }
+                    Err(e) => e.code().0,
+                };
+                done = e == 0;
+                if !done {
+                    say(&format!("Headset: SteamVR did not take the HUD as a texture (error {e}), so it may flicker."));
+                    textures = None;
+                }
+            }
+            let e = if done { 0 } else { call!(table, RAW, fn(u64, *mut c_void, u32, u32, u32) -> i32, handle, p.rgba.as_mut_ptr().cast(), p.w as u32, p.h as u32, 4) };
             if e != 0 && !told {
                 say(&format!("Headset: SteamVR did not take the picture (error {e})."));
                 headset.lock().steamvr_state = format!("SteamVR did not take the picture (error {e})");
@@ -142,7 +187,7 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
             call!(table, SHOW, fn(u64) -> i32, handle);
             sent = Instant::now();
         }
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(11));
     }
 }
 

@@ -15,9 +15,9 @@
 
 **[Watch the full video (about 3 minutes, no sound)](docs/video/sc-edge-montage.mp4)** (made before 0.27.3)
 
-**New in 0.28.2, not yet tried on real hardware:** one single program with a Start and a Logs page, start with Windows, a clip recorder, an AI helper and a new way of reading the controller. Since 0.27.3 also: nine HUD designs, a HUD you can take apart, red alert, check lists and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
+**New in 0.28.3, not yet tried on real hardware:** one single program with a Start and a Logs page, start with Windows, a clip recorder, an AI helper and a new way of reading the controller. Since 0.27.3 also: nine HUD designs, a HUD you can take apart, red alert, check lists and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
 
-[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0282) · [Build](#build)
+[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0283) · [Build](#build)
 
 ## The story
 
@@ -155,6 +155,8 @@ One person plays with it on one PC. **(new)** marks what has not been tried in t
 - **(new)** A list shows what you can say where you are, then what was understood.
 - **(new)** Typing by voice into chat and search boxes. It types the words; Enter stays yours.
 - **(new)** Proximity chat with the pad's microphone, through a virtual audio cable.
+- **(new)** Answers read aloud, made on your PC, for the headset or always. Ten voices, thirty languages. Off until you download the voice (163 MB) on page Voice.
+- **(new)** In zero-g, Cross held brakes, as in a ship. Both paddles still do.
 
 ### VR
 
@@ -209,6 +211,7 @@ One person plays with it on one PC. **(new)** marks what has not been tried in t
 | [PetitCastor/inventory-tracker](https://github.com/PetitCastor/inventory-tracker) | Sample log lines for the tests |
 | [HidHide](https://github.com/nefarius/HidHide) and [ViGEmBus](https://github.com/nefarius/ViGEmBus) by Nefarius | Hiding the real pad, and the virtual one |
 | [Vosk](https://alphacephei.com/vosk) | Voice commands |
+| [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) by Supertone | Reading answers aloud (downloaded by you; its OpenRAIL-M licence limits what the voice may be used for) |
 | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) | The co-pilot's recorded lines (synthetic voices, not real people) |
 | NVIDIA Parakeet, run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Typing by voice |
 | [OpenVR](https://github.com/ValveSoftware/openvr) and OpenKneeboard | The HUD in the headset |
@@ -250,7 +253,7 @@ The voice files are downloaded when you press their button in the settings: Vosk
 Cross-building from Linux: add `--target x86_64-pc-windows-gnu` (needs `mingw-w64`).
 `cargo run --example preview <existing folder>` draws the HUD pictures without the game.
 
-## How to use it (version 0.28.2)
+## How to use it (version 0.28.3)
 
 ### Before the first start
 

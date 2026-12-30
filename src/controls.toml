@@ -390,17 +390,28 @@ b = "l2"
 do = "none"
 t = "scroll down"
 in = ["menu", "safe"]
+# The same button as a ship's space brake. Both paddles do it too.
 [[bind]]
-b = "back-left+back-right"
+b = "cross"
+how = "hold"
+after = 0.2
 do = "key:x"
 t = "brake"
 in = ["eva"]
+game = "zero_gravity_eva/eva_brake"
+[[bind]]
+b = "back-left+back-right"
+do = "key:x"
+t = ""
+in = ["eva"]
+game = "zero_gravity_eva/eva_brake"
 [[bind]]
 b = "back-left+back-right"
 do = "key:x"
 t = "brake"
 in = ["eva"]
 layer = "rotate"
+game = "zero_gravity_eva/eva_brake"
 [[bind]]
 b = "options"
 do = "pad:back"

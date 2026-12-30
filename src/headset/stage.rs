@@ -5,6 +5,10 @@ use crate::draw::Picture;
 use std::time::Instant;
 
 const GAP: usize = 14;
+/// The headset's picture grows by this many pixels at a time.
+const STEP: usize = 64;
+/// What it has over the strip from the start: most boxes fit in there.
+const OVER: usize = 256;
 
 #[derive(Default)]
 pub struct Stage {
@@ -16,6 +20,8 @@ pub struct Stage {
     talk: Option<(Picture, Instant)>,
     full: f32,
     version: u64,
+    /// The room the headset's picture has: across, up, and how much of that is the strip's place.
+    room: [usize; 3],
 }
 
 /// What is to be seen now.
@@ -38,6 +44,7 @@ impl Stage {
     pub fn strip(&mut self, picture: Option<Picture>, full: f32) {
         if self.full != full {
             self.full = full;
+            self.room = [0; 3];
             self.version += 1;
         }
         Self::set(&mut self.strip, picture, &mut self.version);
@@ -73,6 +80,24 @@ impl Stage {
             self.version += 1;
         }
         self.version
+    }
+
+    /// The same in a picture that keeps its size: it only ever grows, so that the headset has nothing to move or
+    /// stretch when a box comes or goes. The HUD stands at its bottom, and rows come and go above.
+    pub fn steady(&mut self) -> Frame {
+        let f = self.frame();
+        let Some(p) = f.picture else { return f };
+        let up = |n: usize| n.div_ceil(STEP) * STEP;
+        let [w, h, base] = &mut self.room;
+        *base = up(f.base).max(*base);
+        (*w, *h) = (up(p.w).max(*w), up(p.h).max(*base + OVER).max(*h));
+        let mut rgba = vec![0; *w * *h * 4];
+        let (x, y) = ((*w - p.w) / 2, *h - p.h);
+        for row in 0..p.h {
+            let to = ((y + row) * *w + x) * 4;
+            rgba[to..to + p.w * 4].copy_from_slice(&p.rgba[row * p.w * 4..(row + 1) * p.w * 4]);
+        }
+        Frame { picture: Some(Picture { w: *w, h: *h, rgba }), full: f.full, base: *base }
     }
 
     pub fn frame(&self) -> Frame {
@@ -122,6 +147,38 @@ mod tests {
         assert_eq!((p.w, p.h, f.base), (8, 1 + GAP + 2, 2));
         assert_eq!((p.rgba[0], p.rgba[2 * 4]), (0, 7), "the alert is centred on top");
         assert_eq!(p.rgba[(p.h - 1) * p.w * 4], 9);
+    }
+
+    #[test]
+    fn the_headsets_picture_keeps_its_size_and_the_strip_its_place() {
+        let mut s = Stage::default();
+        s.strip(Some(solid(200, 100, 9)), 200.0);
+        let f = s.steady();
+        let one = f.picture.unwrap();
+        assert_eq!((one.w, one.h, f.base), (256, 384, 128));
+        // How far from the bottom, counted from 1.
+        let line = |p: &Picture, v: u8| (0..p.h).rev().filter(|y| p.rgba[(y * p.w + p.w / 2) * 4] == v).map(|y| p.h - y).collect::<Vec<_>>();
+        assert_eq!(line(&one, 9), (1..=100).collect::<Vec<_>>());
+        s.alert(Some(solid(60, 40, 7)));
+        let f = s.steady();
+        let two = f.picture.unwrap();
+        assert_eq!((two.w, two.h, f.base), (256, 384, 128), "it fits");
+        assert_eq!(line(&two, 9), line(&one, 9));
+        assert_eq!(line(&two, 7), (101 + GAP..=140 + GAP).collect::<Vec<_>>());
+        s.talk(Some((solid(300, 400, 3), Instant::now())));
+        let f = s.steady();
+        assert_eq!((f.picture.map(|p| (p.w, p.h)), f.base), (Some((320, 576)), 128), "one that does not fit");
+        (s.talk, s.alert) = (None, None);
+        // A lower strip stands on the same line.
+        s.strip(Some(solid(200, 60, 5)), 200.0);
+        let f = s.steady();
+        assert_eq!((f.picture.as_ref().map(|p| (p.w, p.h)), f.base), (Some((320, 576)), 128), "it does not shrink back");
+        assert_eq!(line(&f.picture.unwrap(), 5), (1..=60).collect::<Vec<_>>());
+        // Another scale starts afresh.
+        s.strip(Some(solid(60, 30, 5)), 64.0);
+        assert_eq!(s.steady().picture.map(|p| (p.w, p.h)), Some((64, 64 + OVER)));
+        s.strip(None, 64.0);
+        assert!(s.steady().picture.is_none());
     }
 
     #[test]

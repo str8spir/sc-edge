@@ -75,6 +75,7 @@ pub struct Session {
     /// What was said, by you (`true`) and in answer; and how often it changed.
     pub chat: Vec<(bool, String)>,
     pub chat_rev: u32,
+    aloud: Vec<String>,
     said: (String, f64),
     reply: Option<SystemTime>,
     looked: f64,
@@ -126,7 +127,7 @@ impl Session {
         }
         Ok(Session {
             _runs: runs, dir, events, start: Instant::now(), notes: 0, voice: None, buttons: 0, out: Out::default(), keys: Vec::new(),
-            history: Vec::new(), pressed_at: -PRESSES_STAY, chat: Vec::new(), chat_rev: 0, said: (String::new(), 0.0), reply: None, looked: -1.0, recent: Vec::new(),
+            history: Vec::new(), pressed_at: -PRESSES_STAY, chat: Vec::new(), aloud: Vec::new(), chat_rev: 0, said: (String::new(), 0.0), reply: None, looked: -1.0, recent: Vec::new(),
         })
     }
 
@@ -197,11 +198,19 @@ impl Session {
     }
 
     fn say(&mut self, mine: bool, text: String) {
+        if !mine {
+            self.aloud.push(text.clone());
+        }
         self.chat.push((mine, text));
         if self.chat.len() > 30 {
             self.chat.remove(0);
         }
         self.chat_rev += 1;
+    }
+
+    /// What came in since the last time this was asked, to be read aloud.
+    pub fn take_aloud(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.aloud)
     }
 
     /// Keys down on the keyboard and mouse while the game is in front, the app's own among them.
@@ -280,6 +289,8 @@ impl Session {
         let _ = std::fs::write(self.dir.join(format!("note-{n:02}.done")), &word);
         self.event("note-done", &word);
         if spoken {
+            // For whoever cannot see the box.
+            self.aloud.push(if damaged * 10 > frames { format!("Note {n}: the sound is damaged.") } else if frames == 0 { format!("Note {n}: no sound came from the microphone.") } else { format!("Note {n} saved.") });
             self.say(true, format!("(voice) {word}"));
         }
         self.said = (word, self.now());

@@ -1,6 +1,18 @@
 # Changelog
 
 ```
+NEW IN 0.28.3
+- Answers read aloud, for the headset, where a chat window is hard to read: the chat replies and the AI helper's answers,
+  and a word when your voice note is saved. Ten voices, thirty languages, made on this PC. Page Voice has the download
+  (163 MB), the switch (in the headset, always, off), voice, pace, volume and "Hear it". Any talk button makes it stop.
+- Headset: the HUD no longer flickers there. It goes to SteamVR as a texture, in a picture that keeps its size, thirty times
+  a second at most; as plain bytes it went blank for a moment each time something in it changed.
+- Zero-g: Cross held brakes, as in a ship. Both paddles still do; the key of the first paddle (strafe up or down) no longer
+  goes out just before the brake's own.
+- VR: Mute + R3 stays after a respawn or another server.
+- A restart with "the app sends the buttons" or "hide the real Edge" just switched off gives the real Edge back to the game.
+- Test mode that a note started ends by itself twenty minutes after the last note.
+
 NEW IN 0.28.2
 - VR has buttons of its own, there only while the game runs in the headset (the game's log says when): Mute + R3
   recenters, held it goes to theater mode and back. By voice: "center view" and "theater mode".

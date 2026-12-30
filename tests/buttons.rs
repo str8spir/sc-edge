@@ -1041,6 +1041,56 @@ fn both_paddles_brake_in_zero_g() {
 }
 
 #[test]
+fn the_brake_in_zero_g_comes_with_nothing_before_it() {
+    // One paddle a moment after the other, as thumbs do: Ctrl before X would be another key to the game.
+    for (first, second) in [("back-left", "back-right"), ("back-right", "back-left")] {
+        for wait in [0.0, 0.016, 0.04, 0.055] {
+            let mut r = rig(Context::Eva);
+            r.down(first);
+            let mut all = if wait > 0.0 { r.run(wait).keys } else { vec![] };
+            r.down(second);
+            all.extend(r.run(1.0).keys);
+            assert_eq!(all, keys(&["x"]), "{first}, {second} {wait} s later");
+            r.up(first);
+            all = r.run(0.03).keys;
+            r.up(second);
+            all.extend(r.run(0.3).keys);
+            assert!(all.iter().all(|k| *k == key("x").unwrap()), "{first} up first");
+        }
+    }
+    // One alone still thrusts, also when it is only tapped.
+    let mut r = rig(Context::Eva);
+    assert_eq!(r.tap("back-left").keys, keys(&["lctrl"]));
+    r.down("back-right");
+    r.run(0.1);
+    assert_eq!(r.run(0.3).keys, keys(&["space"]));
+    r.up("back-right");
+    r.run(0.3);
+    // Cross held, as in a ship.
+    r.down("cross");
+    r.run(0.25);
+    assert_eq!(r.run(0.5).keys, keys(&["x"]));
+}
+
+#[test]
+fn a_note_leaves_nothing_for_the_game() {
+    for context in [Context::Foot, Context::Eva, Context::Ship] {
+        for first_up in ["mute", "cross"] {
+            let mut r = rig(context);
+            r.down("mute");
+            r.run(0.3);
+            r.down("cross");
+            let mut out = vec![r.run(1.0)];
+            r.up(first_up);
+            out.push(r.run(0.3));
+            r.up("mute+cross");
+            out.push(r.run(0.5));
+            assert!(out.iter().all(|o| o.keys.is_empty() && o.pad.buttons == 0), "{context:?}, {first_up} up first");
+        }
+    }
+}
+
+#[test]
 fn strafing_comes_up_above_the_ship_strip() {
     let mut r = rig(Context::Ship);
     let mut hud = sc_edge::hud::Hud::default();

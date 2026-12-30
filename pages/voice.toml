@@ -102,6 +102,50 @@ default = true
 help = "One hundred, fifty, twenty, ten, touchdown."
 
 [[section]]
+title = "Answers read aloud"
+help = "The AI helper's answers and the replies in the chat box, spoken where Windows plays the game. For the headset, where a chat window is hard to read. Made on this PC, in ten voices; its files are fetched once with the button below (163 MB)."
+
+[[section.control]]
+key = "aloud"
+type = "choice"
+label = "Read answers aloud"
+options = ["in-headset", "always", "off"]
+default = "in-headset"
+help = "In headset: only while the game runs in VR. Holding any talk button makes it stop."
+
+[[section.control]]
+key = "aloud_voice"
+type = "choice"
+label = "Voice"
+options = ["Woman 1", "Woman 2", "Woman 3", "Woman 4", "Woman 5", "Man 1", "Man 2", "Man 3", "Man 4", "Man 5"]
+default = "Woman 1"
+
+[[section.control]]
+key = "aloud-try"
+type = "button"
+label = "Hear it"
+
+[[section.control]]
+key = "aloud_volume"
+type = "slider"
+label = "How loud"
+default = 80
+min = 10
+max = 100
+step = 5
+unit = "%"
+
+[[section.control]]
+key = "aloud_speed"
+type = "slider"
+label = "How fast"
+default = 100
+min = 70
+max = 150
+step = 5
+unit = "%"
+
+[[section]]
 title = "Typing by voice"
 help = "In a text box with the pad keyboard up (Mute + D-pad up for chat, L1 held in the inventory, mobiGlas and the map): hold R1, talk, let go. It is typed, not sent. L2 takes it back."
 

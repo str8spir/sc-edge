@@ -14,37 +14,60 @@ pub struct Set {
     pub id: &'static str,
     /// Under `sc-user\voice`.
     folder: &'static str,
+    /// Where the files are that do not say it themselves.
+    base: &'static str,
     files: &'static [File],
     /// What is taken out of each archive: everything whose path begins so, without that beginning.
     unpack: &'static [(&'static str, &'static str, &'static str)],
 }
 
-const PARAKEET: &str = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/c71fb9dd741f3f98f5149db796c59affd29341f3/";
+/// The library that runs what reads and what speaks, sherpa-onnx, Apache 2.0: https://github.com/k2-fsa/sherpa-onnx
+const SHERPA: File = File("https://files.pythonhosted.org/packages/17/1c/c257f40d17c228c627961f7d65fbb2aa4397c7393cb6779b99eeb32f9947/sherpa_onnx_core-2.0.4-py3-none-win_amd64.whl", "sherpa.zip", 18_346_926, "c4ae7a06bedc35b52f1278c2dbddd5d33758ae0573a11357bcf87577c8502574");
+const SHERPA_LIBS: &[(&str, &str, &str)] = &[("sherpa.zip", "sherpa_onnx/lib/onnxruntime.dll", "onnxruntime.dll"), ("sherpa.zip", "sherpa_onnx/lib/sherpa-onnx-c-api.dll", "sherpa-onnx-c-api.dll")];
 
-pub const SETS: [Set; 2] = [
+pub const SETS: [Set; 3] = [
     // Vosk, Apache 2.0: https://alphacephei.com/vosk
     Set {
         id: "commands",
         folder: "",
+        base: "",
         files: &[
             File("https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip", "vosk-model-small-en-us-0.15.zip", 41_205_931, "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498"),
             File("https://github.com/alphacep/vosk-api/releases/download/v0.3.45/vosk-win64-0.3.45.zip", "vosk-win64-0.3.45.zip", 14_882_445, "f1dcc9cca460630f81ea8f71794f69c80bed6556d2a4e6237b5785e1d2dff34b"),
         ],
         unpack: &[("vosk-model-small-en-us-0.15.zip", "vosk-model-small-en-us-0.15/", "vosk-model-small-en-us-0.15/"), ("vosk-win64-0.3.45.zip", "vosk-win64-0.3.45/lib", "lib"), ("vosk-win64-0.3.45.zip", "vosk-win64-0.3.45/libvosk.dll", "libvosk.dll")],
     },
-    // Parakeet TDT 0.6B v2 by NVIDIA, CC BY 4.0, as prepared by sherpa-onnx, Apache 2.0: https://github.com/k2-fsa/sherpa-onnx
+    // Parakeet TDT 0.6B v2 by NVIDIA, CC BY 4.0, as prepared by sherpa-onnx
     Set {
         id: "dictation",
         folder: "dictation",
+        base: "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/c71fb9dd741f3f98f5149db796c59affd29341f3/",
         files: &[
             File("tokens.txt", "tokens.txt", 9_384, "ec182b70dd42113aff6c5372c75cac58c952443eb22322f57bbd7f53977d497d"),
             File("bpe.vocab", "bpe.vocab", 12_441, "23286427234a08393da0a6511bbccaf8edab3dc77378279d8b129137a235dbbb"),
             File("decoder.int8.onnx", "decoder.int8.onnx", 7_257_753, "4d097bae3bac5c96018d5293ba39f1b657296102b142affda40378f38b020f41"),
             File("joiner.int8.onnx", "joiner.int8.onnx", 1_739_080, "77a29f3e5ac7d37074e0af465391b80f314015d5b97f0f90c6c7767f1d56f428"),
             File("encoder.int8.onnx", "encoder.int8.onnx", 652_282_309, "928beda4b0aeebed5f577a60d7047a798228073fc3d32782ed3e7526f5760353"),
-            File("https://files.pythonhosted.org/packages/17/1c/c257f40d17c228c627961f7d65fbb2aa4397c7393cb6779b99eeb32f9947/sherpa_onnx_core-2.0.4-py3-none-win_amd64.whl", "sherpa.zip", 18_346_926, "c4ae7a06bedc35b52f1278c2dbddd5d33758ae0573a11357bcf87577c8502574"),
+            SHERPA,
         ],
-        unpack: &[("sherpa.zip", "sherpa_onnx/lib/onnxruntime.dll", "onnxruntime.dll"), ("sherpa.zip", "sherpa_onnx/lib/sherpa-onnx-c-api.dll", "sherpa-onnx-c-api.dll")],
+        unpack: SHERPA_LIBS,
+    },
+    // Supertonic 3 by Supertone, OpenRAIL-M, as prepared by sherpa-onnx: https://huggingface.co/Supertone/supertonic-3
+    Set {
+        id: "aloud",
+        folder: crate::voice::aloud::FOLDER,
+        base: "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/",
+        files: &[
+            File("tts.json", "tts.json", 8_253, "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09"),
+            File("unicode_indexer.bin", "unicode_indexer.bin", 262_144, "8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30"),
+            File("voice.bin", "voice.bin", 517_168, "67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8"),
+            File("duration_predictor.int8.onnx", "duration_predictor.int8.onnx", 3_700_147, "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db"),
+            File("text_encoder.int8.onnx", "text_encoder.int8.onnx", 36_416_150, "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff"),
+            File("vocoder.int8.onnx", "vocoder.int8.onnx", 25_991_073, "e923d60f53f95eb1ce235f1dc33ec56d9c057823c96fa6f8acf98f32b0da6152"),
+            File("vector_estimator.int8.onnx", "vector_estimator.int8.onnx", 78_400_833, "20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd"),
+            SHERPA,
+        ],
+        unpack: SHERPA_LIBS,
     },
 ];
 
@@ -96,7 +119,7 @@ fn get(set: &Set, to: &Path, load: &dyn Fn(&str, &Path, &dyn Fn(u64)) -> Result<
     for File(from, name, size, sum) in set.files {
         let (path, whole) = (tmp.join(name), tmp.join(format!("{name}.part")));
         if sha256(&path).as_deref() != Some(sum) {
-            let url = if from.starts_with("https://") { (*from).to_owned() } else { format!("{PARAKEET}{from}") };
+            let url = if from.starts_with("https://") { (*from).to_owned() } else { format!("{}{from}", set.base) };
             load(&url, &whole, &|n| told(before + n))?;
             if sha256(&whole).as_deref() != Some(sum) {
                 let _ = std::fs::remove_file(&whole);
@@ -220,7 +243,7 @@ mod tests {
         std::fs::write(dir.join("words.txt"), "words").unwrap();
         let sum = |p: &Path| -> &'static str { Box::leak(sha256(p).unwrap().into_boxed_str()) };
         let files = vec![File("https://x/words.txt", "words.txt", 5, sum(&dir.join("words.txt"))), File("https://x/a.zip", "a.zip", 100, sum(&src))];
-        let set = Set { id: "t", folder: "", files: Box::leak(files.into_boxed_slice()), unpack: &[("a.zip", "top/lib/", "")] };
+        let set = Set { id: "t", folder: "", base: "", files: Box::leak(files.into_boxed_slice()), unpack: &[("a.zip", "top/lib/", "")] };
         let from = dir.clone();
         let load = move |url: &str, to: &Path, told: &dyn Fn(u64)| {
             told(3);

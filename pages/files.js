@@ -1,9 +1,9 @@
 // The voice files: what is there, and a button to fetch what is not. On the Start and the Voice page.
-const SETS = [["commands", "Voice commands", "Vosk, 56 MB. Say a command with Mute + R1."], ["dictation", "Typing by voice", "Parakeet by NVIDIA, 680 MB. Speak into the pad's keyboard, or to the AI helper."]];
+const SETS = [["commands", "Voice commands", "Vosk, 56 MB. Say a command with Mute + R1."], ["dictation", "Typing by voice", "Parakeet by NVIDIA, 680 MB. Speak into the pad's keyboard, or to the AI helper."], ["aloud", "Answers read aloud", "Supertonic 3 by Supertone, 163 MB. Reads the AI helper's answers and chat replies to you."]];
 
 export function files(app) {
   const { el } = app;
-  const box = el("section", {}, el("h3", {}, "Voice files"), el("p", { className: "help" }, "Free speech recognisers. They run on this PC; what you say never leaves it."));
+  const box = el("section", {}, el("h3", {}, "Voice files"), el("p", { className: "help" }, "Free speech recognisers and a voice. They run on this PC; what you say never leaves it."));
   for (const [id, name, words] of SETS) {
     const lamp = el("i", { className: "lamp", "aria-hidden": "true" }), said = el("small", {}, words);
     const bar = el("progress", { max: 1, value: 0, "aria-label": `${name}: download` });
