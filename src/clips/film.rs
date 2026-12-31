@@ -238,6 +238,11 @@ impl Eyes {
         }
     }
 
+    /// The headset was filmed, and SteamVR has closed.
+    pub fn gone(&self) -> bool {
+        matches!(&self.source, Source::Headset { mirror, .. } if !mirror.alive())
+    }
+
     /// Takes the newest picture, waiting this long at most for a change of the screen. True when there is a new one.
     pub fn look(&mut self, wait: Duration) -> Result<bool> {
         let (output, copy, lost) = match &mut self.source {

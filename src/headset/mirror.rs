@@ -3,6 +3,7 @@
 
 use super::gaze::Eye;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use windows::core::Interface;
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11ShaderResourceView, ID3D11Texture2D};
@@ -25,7 +26,9 @@ struct Link {
 }
 
 static LINK: Mutex<Option<Link>> = Mutex::new(None);
-static STAYS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// The same as whether there is a link, for those who must not wait for the lock.
+static THERE: AtomicBool = AtomicBool::new(false);
+static STAYS: AtomicU64 = AtomicU64::new(1);
 
 fn link() -> MutexGuard<'static, Option<Link>> {
     LINK.lock().unwrap_or_else(|e| e.into_inner())
@@ -33,8 +36,10 @@ fn link() -> MutexGuard<'static, Option<Link>> {
 
 /// SteamVR is there. `table`: its compositor's functions.
 pub fn open(table: *const usize, card: Option<u32>) {
-    let of = STAYS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    *link() = (!table.is_null()).then(|| Link { of, table: table as usize, card, eyes: [Eye::default(); 2], aim: [0.0; 2], held: Vec::new() });
+    let of = STAYS.fetch_add(1, Ordering::Relaxed);
+    let mut l = link();
+    *l = (!table.is_null()).then(|| Link { of, table: table as usize, card, eyes: [Eye::default(); 2], aim: [0.0; 2], held: Vec::new() });
+    THERE.store(l.is_some(), Ordering::Relaxed);
 }
 
 /// How the eyes see now, and where the visor is.
@@ -47,7 +52,9 @@ pub fn told(eyes: Option<[Eye; 2]>, aim: [f32; 2]) {
 
 /// Before SteamVR is left: gives back what the clips still have of it.
 pub fn close() {
-    if let Some(l) = link().take() {
+    let mut link = link();
+    THERE.store(false, Ordering::Relaxed);
+    if let Some(l) = link.take() {
         for v in l.held {
             // SAFETY: SteamVR is still there, and gave this out itself.
             unsafe { give_back(l.table, v) };
@@ -62,7 +69,7 @@ unsafe fn give_back(table: usize, view: usize) {
 
 /// Whether there is a picture to be had.
 pub fn there() -> bool {
-    link().is_some()
+    THERE.load(Ordering::Relaxed)
 }
 
 /// The number of the graphics card the headset hangs on.
@@ -126,7 +133,7 @@ impl Drop for Mirror {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
     use windows::Win32::Foundation::HMODULE;
     use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
     use windows::Win32::Graphics::Direct3D11::*;

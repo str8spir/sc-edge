@@ -19,7 +19,6 @@ use view::View;
 /// Held this long, the button starts or stops a recording; let go sooner, it saves the last half minute.
 const HOLD: f64 = 0.6;
 /// What "save the last half minute" gives at least.
-#[cfg(windows)]
 const BACK: f64 = 30.0;
 /// One file of those kept ready. Whole ones only can be put together.
 #[cfg(windows)]
@@ -90,6 +89,23 @@ pub fn bits(high: u32, fps: u32) -> u32 {
         _ => 55_000_000,
     };
     if fps > 30 { at_60 } else { at_60 / 5 * 3 }
+}
+
+/// Which of the parts kept go into the clips of the last `BACK` seconds: only those filmed in one go can be put together,
+/// so there is a clip for each. `parts`: the go, and how many seconds ago it began and ended. A go of a moment is left
+/// out where there is more.
+pub fn goes(parts: &[(u32, f64, f64)]) -> Vec<Vec<usize>> {
+    let mut all: Vec<Vec<usize>> = Vec::new();
+    for (n, _) in parts.iter().enumerate().filter(|p| p.1 .2 < BACK) {
+        match all.last_mut().filter(|g| parts[g[0]].0 == parts[n].0) {
+            Some(g) => g.push(n),
+            None => all.push(vec![n]),
+        }
+    }
+    let long = |g: &Vec<usize>| g.iter().map(|n| parts[*n].1 - parts[*n].2).sum::<f64>();
+    let most = all.iter().map(long).fold(0.0, f64::max);
+    all.retain(|g| long(g) >= most.min(2.0));
+    all
 }
 
 /// How many moments of silence belong before the sound that came, with so many written, come and due by now. A
@@ -482,6 +498,8 @@ mod here {
     /// A file of those kept ready, gone with the last one who needs it.
     struct Part {
         path: PathBuf,
+        /// Filmed in one go with those of the same number.
+        go: u32,
         began: Instant,
         ended: Instant,
         /// Writes the file's end on a thread of its own, as that takes a while.
@@ -489,10 +507,10 @@ mod here {
     }
 
     impl Part {
-        fn of(film: Film) -> Arc<Self> {
+        fn of(film: Film, go: u32) -> Arc<Self> {
             let (path, began) = (film.path.clone(), film.began);
             let closing = std::thread::spawn(move || film::begin().is_ok() && film.close().is_ok());
-            Arc::new(Part { path, began, ended: Instant::now(), closing: Mutex::new(Some(closing)) })
+            Arc::new(Part { path, go, began, ended: Instant::now(), closing: Mutex::new(Some(closing)) })
         }
 
         fn wait(&self) {
@@ -527,7 +545,14 @@ mod here {
         _hurry: Hurry,
     }
 
+    /// This app's work goes first on the graphics card for as long as this is there.
     struct Hurry;
+
+    impl Hurry {
+        fn on() -> (Self, &'static str) {
+            (Hurry, film::hurry(true))
+        }
+    }
 
     /// Nothing is filmed any more: the game has the graphics card to itself again.
     impl Drop for Hurry {
@@ -541,11 +566,12 @@ mod here {
             // SAFETY: a plain question.
             let window = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } as isize;
             let eyes = Eyes::open(window, &set, |s| drop(tell.send(Told::Word(s))))?;
-            let _ = tell.send(Told::Word(format!("filming {}. Its turn on the graphics card: {}.", eyes.what(), film::hurry(true))));
+            let (hurry, granted) = Hurry::on();
+            let _ = tell.send(Told::Word(format!("filming {}. Its turn on the graphics card: {granted}.", eyes.what())));
             // Without a playback device the clip is silent.
             let ears = if set.sound { Ears::open().ok() } else { None };
             let film = Film::open(path, &eyes, &set, ears.is_some())?;
-            Ok(Camera { set, eyes, pace: Pace::new(set.fps), since: Instant::now(), missed: 0, sound: ears.is_some(), ears, deaf: Instant::now(), film, heard: Vec::new(), _hurry: Hurry })
+            Ok(Camera { set, eyes, pace: Pace::new(set.fps), since: Instant::now(), missed: 0, sound: ears.is_some(), ears, deaf: Instant::now(), film, heard: Vec::new(), _hurry: hurry })
         }
 
         /// One turn: a picture if there is one, and the sound.
@@ -602,7 +628,7 @@ mod here {
         let (mut keep, mut camera, mut recording) = (None::<Set>, None::<Camera>, false);
         let mut kept: VecDeque<Arc<Part>> = VecDeque::new();
         let mut saving: Vec<JoinHandle<()>> = Vec::new();
-        let mut count = 0u32;
+        let (mut count, mut go) = (0u32, 0u32);
         let mut part = || {
             count += 1;
             parts.join(format!("{count:06}.mp4"))
@@ -614,7 +640,11 @@ mod here {
                 Ok(Ask::Keep(set)) => {
                     keep = set;
                     if !recording {
-                        (camera, kept) = (None, VecDeque::new());
+                        // From the screen to the headset, say: what there is stays for a clip of its own.
+                        kept.extend(camera.take().map(|c| Part::of(c.film, go)));
+                        if keep.is_none() {
+                            kept.clear();
+                        }
                     }
                 }
                 // One already: a second press came while the first was still being seen to.
@@ -644,21 +674,25 @@ mod here {
                 Ok(Ask::Save) if !recording => {
                     if let Some(c) = &mut camera {
                         match c.next(&part()) {
-                            Ok(film) => kept.push_back(Part::of(film)),
+                            Ok(film) => kept.push_back(Part::of(film, go)),
                             Err(e) => {
                                 failed(e);
                                 (camera, keep) = (None, None);
                                 continue;
                             }
                         }
-                        let from = Instant::now() - Duration::from_secs_f64(BACK);
-                        let these: Vec<Arc<Part>> = kept.iter().filter(|p| p.ended > from).cloned().collect();
+                    }
+                    let ages: Vec<(u32, f64, f64)> = kept.iter().map(|p| (p.go, p.began.elapsed().as_secs_f64(), p.ended.elapsed().as_secs_f64())).collect();
+                    saving.retain(|s| !s.is_finished());
+                    let (all, stamp) = (goes(&ages), crate::home::stamp());
+                    for (n, these) in all.iter().enumerate() {
+                        let these: Vec<Arc<Part>> = these.iter().map(|n| kept[*n].clone()).collect();
+                        let name = if all.len() > 1 { format!("{stamp} (last 30 s, {} of {}).mp4", n + 1, all.len()) } else { format!("{stamp} (last 30 s).mp4") };
                         let (tell, folder) = (tell.clone(), folder.clone());
-                        saving.retain(|s| !s.is_finished());
                         saving.push(std::thread::spawn(move || {
                             let Some(began) = these.first().map(|p| p.began) else { return };
                             these.iter().for_each(|p| p.wait());
-                            let path = folder.join(format!("{} (last 30 s).mp4", crate::home::stamp()));
+                            let path = folder.join(name);
                             let files: Vec<PathBuf> = these.iter().map(|p| p.path.clone()).collect();
                             let done = film::begin().and_then(|()| Ok(std::fs::create_dir_all(&folder)?)).and_then(|()| film::join(&files, &path));
                             match done {
@@ -689,7 +723,7 @@ mod here {
                 if let Some(set) = keep {
                     match std::fs::create_dir_all(&parts).map_err(windows::core::Error::from).and_then(|()| Camera::start(set, &part(), &tell)) {
                         Ok(c) => {
-                            camera = Some(c);
+                            (camera, go) = (Some(c), go + 1);
                             let _ = tell.send(Told::Keeping);
                         }
                         Err(e) => {
@@ -705,7 +739,7 @@ mod here {
             let mut turned = c.turn();
             if turned.is_ok() && !recording && c.film.long() >= PART {
                 turned = c.next(&part()).map(|film| {
-                    kept.push_back(Part::of(film));
+                    kept.push_back(Part::of(film, go));
                     while kept.front().is_some_and(|p| p.ended.elapsed().as_secs_f64() > BACK + 1.0) {
                         kept.pop_front();
                     }
@@ -715,12 +749,21 @@ mod here {
                 // What there is of a recording is kept.
                 let c = camera.take().expect("it was there");
                 let (began, missed) = (c.film.began, Some((c.missed, c.pace.rate())));
-                match c.film.close() {
-                    Ok(path) if recording => told_of(path, began, &tell, missed),
-                    _ => {}
+                let gone = c.eyes.gone();
+                if !recording {
+                    kept.push_back(Part::of(c.film, go));
+                } else if let Ok(path) = c.film.close() {
+                    told_of(path, began, &tell, missed);
                 }
-                (recording, keep) = (false, None);
-                failed(e);
+                recording = false;
+                if gone {
+                    // Nothing went wrong: the clip is there, and what is kept ready goes on with the screen.
+                    let _ = tell.send(Told::Word(format!("{}.", e.message())));
+                    let _ = tell.send(Told::Idle);
+                } else {
+                    keep = None;
+                    failed(e);
+                }
             }
         }
     }
@@ -740,6 +783,17 @@ mod tests {
         assert_eq!(silence(48_000 + gap, 480, 144_700), 144_700 - 48_480 - gap);
         assert_eq!(silence(50_000, 0, 51_000), 0, "a short wait is no silence");
         assert_eq!(silence(60_000, 480, 50_000), 0, "ahead: never cut");
+    }
+
+    #[test]
+    fn what_was_filmed_in_one_go_makes_one_clip() {
+        // The headset for a while, then SteamVR closed and the screen went on.
+        let parts = [(1, 45.0, 35.0), (1, 35.0, 25.0), (1, 25.0, 18.0), (2, 17.0, 7.0), (2, 7.0, 0.0)];
+        assert_eq!(goes(&parts), [vec![1, 2], vec![3, 4]]);
+        // Saved right after: a second of the screen is no clip.
+        assert_eq!(goes(&[(1, 21.0, 11.0), (1, 11.0, 1.0), (2, 1.0, 0.0)]), [vec![0, 1]]);
+        assert_eq!(goes(&[(1, 0.8, 0.0)]), [vec![0]], "but where there is no more, it is");
+        assert!(goes(&[]).is_empty());
     }
 
     #[test]

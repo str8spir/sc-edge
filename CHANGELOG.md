@@ -1,6 +1,13 @@
 # Changelog
 
 ```
+NEW IN 0.33.1
+Clips, after a code review
+- When SteamVR closes, the last 30 seconds from the headset can still be saved. Where the screen was filmed after that,
+  it gets a clip of its own.
+- A recording that ends because SteamVR closed says "Clip saved", no longer "No clip".
+- The earlier turn on the graphics card is always given back, also when a clip could not be started.
+
 NEW IN 0.33.0
 Clips (page Clips)
 - In VR a clip now shows what you see in the headset: the game with the helmet visor and the HUD on it, and nothing of
