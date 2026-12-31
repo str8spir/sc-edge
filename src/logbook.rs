@@ -40,6 +40,8 @@ pub struct Trip {
     pub metres: f64,
     /// Of the quantum tank, 0 to 1.
     pub fuel: f32,
+    /// It ended before it was there.
+    pub cut: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -80,13 +82,15 @@ pub struct Logbook {
     craft: Option<(String, bool)>,
     sinks: Vec<(f64, f32)>,
     trip: Option<(Trip, f32)>,
+    /// Metres it still had to go.
+    left: f64,
     /// The same frame is looked at many times over: a death counts as it begins.
     dead: bool,
 }
 
 impl Logbook {
     pub fn new(folder: PathBuf) -> Logbook {
-        Logbook { folder, now: None, last: 0.0, written: 0.0, craft: None, sinks: Vec::new(), trip: None, dead: false }
+        Logbook { folder, now: None, last: 0.0, written: 0.0, craft: None, sinks: Vec::new(), trip: None, left: 0.0, dead: false }
     }
 
     /// `now` in seconds since 1970. What it saw comes back whether or not it is written down.
@@ -147,6 +151,9 @@ impl Logbook {
                 self.sinks.push((now, (-ship.climb).max(0.0)));
             }
             let fuel = ship.quantum_fuel.unwrap_or(0.0);
+            if away {
+                self.left = ship.distance.unwrap_or(self.left);
+            }
             match (&mut self.trip, away) {
                 (None, true) => {
                     let from = s.places.last().cloned().unwrap_or_default();
@@ -163,10 +170,18 @@ impl Logbook {
                     let mut trip = std::mem::take(trip);
                     (trip.secs, trip.fuel) = (now - trip.at, (*before - fuel).max(0.0));
                     self.trip = None;
+                    // The last word before it ends can be most of a second old.
+                    trip.cut = self.left > (trip.metres * 0.2).max(1e8);
+                    if trip.cut {
+                        trip.metres -= self.left;
+                    }
+                    self.left = 0.0;
                     // Shorter ones were a stumble.
                     if trip.secs > 4.0 {
+                        if !trip.cut {
+                            seen.push(Moment::Arrived);
+                        }
                         e.trips.push(trip);
-                        seen.push(Moment::Arrived);
                     }
                 }
                 (None, false) => {}
@@ -272,6 +287,25 @@ mod tests {
         forget(&dir, e["id"].as_str().unwrap()).unwrap();
         assert_eq!(read(&dir), json!([]));
         assert!(forget(&dir, "../x").is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_jump_cut_short_is_no_arrival() {
+        let dir = folder("cut");
+        let mut l = Logbook::new(dir.clone());
+        let snap = Snapshot::default();
+        let at = |left: Option<f64>| Ship { class: "DRAK_Cutter".into(), destination: "Moon".into(), distance: left, quantum: if left.is_some() { Quantum::Traveling as i32 } else { Quantum::Idle as i32 }, ..Ship::default() };
+        let mut told = Vec::new();
+        for n in 0..900 {
+            // Ten seconds of a jump out of forty, then all of one.
+            let left = match n { 0..100 => None, 100..200 => Some(4e10 - f64::from(n - 100) * 1e8), 200..400 => None, 400..800 => Some(4e10 - f64::from(n - 400) * 1e8), _ => None };
+            told.extend(l.step(9_000.0 + f64::from(n) * 0.1, true, Some(&snap), Some(&at(left)), &[]));
+        }
+        l.write();
+        let trips = &read(&dir)[0]["trips"];
+        assert_eq!((told, &trips[0]["cut"], &trips[1]["cut"]), (vec![Moment::Arrived], &json!(true), &json!(false)));
+        assert!((trips[0]["metres"].as_f64().unwrap() - 0.99e10).abs() < 1e8 && trips[1]["metres"] == json!(4e10));
         let _ = std::fs::remove_dir_all(dir);
     }
 

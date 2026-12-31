@@ -13,7 +13,7 @@ export default async function (root, app, page) {
   const { el } = app;
   const box = el("div");
   const cell = (v, number = true) => el("td", { className: number ? "number" : "" }, v);
-  const table = (heads, rows) => el("div", { className: "scroll" }, el("table", { className: "book" }, el("thead", {}, el("tr", {}, heads.map((h, n) => el("th", { className: n ? "number" : "", scope: "col" }, h)))), el("tbody", {}, rows)));
+  const table = (heads, rows, words = 1) => el("div", { className: "scroll" }, el("table", { className: "book" }, el("thead", {}, el("tr", {}, heads.map((h, n) => el("th", { className: n >= words ? "number" : "", scope: "col" }, h)))), el("tbody", {}, rows)));
 
   const draw = async () => {
     const all = await app.call("logbook"), on = app.value("ideas.logbook");
@@ -41,12 +41,12 @@ export default async function (root, app, page) {
 
     const evenings = all.map((e) => {
       const what = [time(e.secs), e.ships.map((s) => s.name).join(", "), e.trips.length && many(e.trips.length, "jump"), e.contracts && many(e.contracts, "contract"), e.money && earned(e) !== 0 && money(earned(e))].filter(Boolean).join(", ");
-      const trips = e.trips.map((t) => el("tr", {}, cell(clock(t.at), false), cell(t.from || "Open space", false), cell(t.to || "Unknown", false), cell(t.ship, false), cell(far(t.metres)), cell(`${Math.floor(t.secs / 60)}:${String(Math.round(t.secs % 60)).padStart(2, "0")}`), cell(`${(t.fuel * 100).toFixed(1)}%`)));
+      const trips = e.trips.map((t) => el("tr", {}, cell(clock(t.at), false), cell(t.from || "Open space", false), cell(t.cut ? `Stopped on the way${t.to ? ` to ${t.to}` : ""}` : t.to || "Unknown", false), cell(t.ship, false), cell(far(t.metres)), cell(`${Math.floor(t.secs / 60)}:${String(Math.round(t.secs % 60)).padStart(2, "0")}`), cell(`${(t.fuel * 100).toFixed(1)}%`)));
       const more = [e.deaths && many(e.deaths, "death"), e.failed && `${many(e.failed, "contract")} failed`].filter(Boolean).join(", ");
       let sure = false;
       const gone = el("button", { onclick: async () => { if (!sure) { sure = true; gone.textContent = "Really delete it"; return; } await app.call("logbook", { forget: e.id }); await draw(); } }, "Delete this evening");
       return el("details", {}, el("summary", {}, el("b", {}, day(e.at)), el("small", {}, ` ${what}`)), more && el("p", { className: "help" }, `${more}.`),
-        trips.length ? table(["At", "From", "To", "Ship", "Distance", "Took", "Quantum fuel"], trips) : el("p", { className: "help" }, "No quantum jumps."), el("div", { className: "bar" }, gone));
+        trips.length ? table(["At", "From", "To", "Ship", "Distance", "Took", "Quantum fuel"], trips, 4) : el("p", { className: "help" }, "No quantum jumps."), el("div", { className: "bar" }, gone));
     });
     box.replaceChildren(head, total, craft, el("section", { className: "wide" }, el("h3", {}, "Evenings"), el("div", { className: "folds" }, evenings)));
   };

@@ -61,6 +61,10 @@ struct Trip {
     /// The quantum tank and the metres as it began.
     from: Option<(f32, f64)>,
     last: f32,
+    /// Metres still to go when last told.
+    left: f64,
+    /// You sat at its controls before it began, and ever since.
+    whole: bool,
 }
 
 #[derive(Default)]
@@ -76,6 +80,10 @@ pub struct Cards {
     gear: Option<Gear>,
     dead: bool,
     died: Option<f64>,
+    /// When a craft of yours was last lost: what its card says of that end stands.
+    fell: Option<f64>,
+    /// Since when your health is full.
+    well: Option<f64>,
     /// The law as last told; nothing is known before the first word.
     ruled: Option<Option<String>>,
     armed: Option<bool>,
@@ -156,6 +164,11 @@ impl Cards {
             self.die(t, s, None, w);
         }
         self.dead = if lives.is_some() { dead } else { self.dead };
+        // Whole again for a while: what was healed is not told of with the next injury.
+        self.well = s.snap.and_then(|n| n.health).filter(|h| *h >= 0.995).map(|_| self.well.unwrap_or(t));
+        if self.well.is_some_and(|w| t - w > 20.0) {
+            self.hurts.clear();
+        }
         let counts = lives == Some(true);
         for timed in [&mut self.who, &mut self.thirty, &mut self.law, &mut self.injury, &mut self.trip] {
             timed.step(secs, counts);
@@ -241,7 +254,7 @@ impl Cards {
                     self.crimes.push((h.at, by.clone(), what.clone()));
                     let card = &mut self.who;
                     // It can come a moment after the end it explains.
-                    if self.died.is_some_and(|d| t - d < 15.0) && what.contains("homicide") {
+                    if [self.died, self.fell].into_iter().flatten().any(|d| t - d < 15.0) && what.contains("homicide") {
                         let mut c = card.card.take().unwrap_or_else(|| self::card("who", Tone::Bad, "You were killed", "", Vec::new()));
                         c.title = format!("by {by}");
                         c.tone = Tone::Bad;
@@ -280,14 +293,16 @@ impl Cards {
         self.injury.card = None;
         let place = s.snap.and_then(|n| n.places.last().cloned()).unwrap_or_default();
         self.gear = Some(Gear { since: t, place });
-        if self.who.card.is_none() {
-            let killer = by.or_else(|| self.crimes.iter().rev().find(|c| c.2.contains("homicide") || c.2.contains("harm") || c.2.contains("assault")).map(|c| c.1.clone()));
-            let c = match killer {
-                Some(k) => card("who", Tone::Bad, "You were killed", format!("by {k}"), Vec::new()),
-                None => card("who", Tone::Warn, "You died", "The game names nobody", vec![text("For a death on foot its log says who only after a crime.")]),
-            };
-            self.who.put(c, w.stays);
+        // Gone down with your craft: its own card and its last half minute say more.
+        if self.fell.is_some_and(|f| t - f < 20.0) {
+            return;
         }
+        let killer = by.or_else(|| self.crimes.iter().rev().filter(|c| s.now - c.0 < 30.0).find(|c| c.2.contains("homicide") || c.2.contains("harm") || c.2.contains("assault")).map(|c| c.1.clone()));
+        let c = match killer {
+            Some(k) => card("who", Tone::Bad, "You were killed", format!("by {k}"), Vec::new()),
+            None => card("who", Tone::Warn, "You died", "The game names nobody", vec![text("For a death on foot its log says who only after a crime.")]),
+        };
+        self.who.put(c, w.stays);
         self.look_back(false, w);
     }
 
@@ -305,7 +320,7 @@ impl Cards {
             Some(by) => card("who", Tone::Bad, &format!("Your {name} was destroyed"), format!("by {by}"), lines),
         };
         self.who.put(c, w.stays);
-        self.died.get_or_insert(t);
+        self.fell = Some(t);
         self.look_back(true, w);
     }
 
@@ -421,15 +436,24 @@ impl Cards {
     /// The tank against the way back, once the jump says how far it is.
     fn travel(&mut self, s: &Sight, w: &Wishes) {
         let Some((v, fuel)) = s.ship.and_then(|v| Some((v, v.quantum_fuel?))) else {
-            self.going = Trip::default();
+            // Out of the seat: what happens to it now is not seen.
+            self.going.whole = false;
             return;
         };
+        let going = &mut self.going;
         if v.quantum == Quantum::Traveling as i32 {
-            let Some(metres) = v.distance.filter(|_| self.going.from.is_none()) else {
-                self.going.last = fuel;
+            going.last = fuel;
+            let Some(metres) = v.distance else { return };
+            going.left = metres;
+            if going.from.is_some() && going.class == v.class {
                 return;
-            };
-            self.going = Trip { class: v.class.clone(), from: Some((fuel, metres)), last: fuel };
+            }
+            let whole = going.whole && going.class == v.class;
+            *going = Trip { class: v.class.clone(), from: Some((fuel, metres)), last: fuel, left: metres, whole };
+            // From the middle of a jump nobody knows how long the way back is.
+            if !whole {
+                return;
+            }
             let share = self.learned.get(&v.class).copied().or_else(|| known::of(&v.class).filter(|k| k.range > 1e9).map(|k| 1.0 / k.range));
             if let Some(share) = share {
                 let cost = (metres * share) as f32;
@@ -444,11 +468,12 @@ impl Cards {
             }
             return;
         }
-        if let Some((had, metres)) = self.going.from.take() {
-            let used = f64::from(had - self.going.last.min(fuel));
-            // Only a jump long enough to show on the gauge teaches anything.
-            if used > 0.004 && metres > 1e9 && self.going.class == v.class {
-                let share = used / metres;
+        let was = std::mem::replace(going, Trip { class: v.class.clone(), whole: true, ..Trip::default() });
+        if let Some((had, metres)) = was.from.filter(|_| was.whole && was.class == v.class) {
+            let (used, covered) = (f64::from(had - was.last.min(fuel)), metres - was.left);
+            // Only one flown to its end teaches anything, and only if it is long enough to show on the gauge.
+            if used > 0.004 && metres > 1e9 && covered > metres * 0.9 {
+                let share = used / covered;
                 self.learned.entry(v.class.clone()).and_modify(|s| *s = *s * 0.5 + share * 0.5).or_insert(share);
             }
         }
@@ -586,16 +611,60 @@ mod tests {
     fn the_way_back_is_worked_out_and_learned() {
         let (mut c, w, n) = (Cards::default(), wishes(), Snapshot { place: Place::Seat, ..person(1.0) });
         // A Gladius goes 32 Gm on a tank: 20 of them take more than half.
-        let go = |fuel: f32, on: bool| Ship { class: "AEGS_Gladius".into(), quantum_fuel: Some(fuel), distance: on.then_some(20e9), quantum: if on { Quantum::Traveling as i32 } else { Quantum::Idle as i32 }, runs: [true; 5], ..Ship::default() };
-        let mut step = |t: f64, v: &Ship| c.step(t, &Sight { ship: Some(v), on_foot: false, ..sight(&n, &[]) }, &w);
-        let got = step(0.0, &go(0.9, true));
+        let go = |fuel: f32, left: Option<f64>| Ship { class: "AEGS_Gladius".into(), quantum_fuel: Some(fuel), distance: left, quantum: if left.is_some() { Quantum::Traveling as i32 } else { Quantum::Idle as i32 }, runs: [true; 5], ..Ship::default() };
+        let step = |c: &mut Cards, t: f64, v: Option<&Ship>| c.step(t, &Sight { ship: v, on_foot: false, ..sight(&n, &[]) }, &w);
+        step(&mut c, 0.0, Some(&go(0.9, None)));
+        let got = step(&mut c, 0.1, Some(&go(0.9, Some(20e9))));
         assert_eq!((got[0].title.as_str(), got[0].tone), ("Not enough to get back", Tone::Bad));
-        step(5.0, &go(0.7, true));
-        step(9.0, &go(0.5, true));
-        step(9.1, &go(0.5, false));
-        assert!((c.learned["AEGS_Gladius"] - 0.4 / 20e9).abs() < 1e-13);
+        step(&mut c, 5.0, Some(&go(0.7, Some(10e9))));
+        step(&mut c, 9.0, Some(&go(0.5, Some(0.0))));
+        step(&mut c, 9.1, Some(&go(0.5, None)));
+        let learned = c.learned["AEGS_Gladius"];
+        assert!((learned - 0.4 / 20e9).abs() < 1e-13);
         c.clear();
-        assert_eq!(c.step(60.0, &Sight { ship: Some(&go(0.9, true)), ..sight(&n, &[]) }, &w)[0].title, "Enough to get back");
+        assert_eq!(step(&mut c, 60.0, Some(&go(0.9, Some(20e9))))[0].title, "Enough to get back");
+        // Pulled out after a fifth of the way, it teaches nothing.
+        step(&mut c, 62.0, Some(&go(0.7, Some(16e9))));
+        step(&mut c, 62.1, Some(&go(0.7, None)));
+        assert_eq!(c.learned["AEGS_Gladius"], learned);
+        // Out of the seat and back on the way: no new card for the rest of it, and nothing learned.
+        step(&mut c, 70.0, Some(&go(0.7, Some(20e9))));
+        step(&mut c, 72.0, None);
+        c.clear();
+        assert!(step(&mut c, 75.0, Some(&go(0.6, Some(9e9)))).is_empty());
+        step(&mut c, 78.0, Some(&go(0.2, Some(0.0))));
+        step(&mut c, 78.1, Some(&go(0.2, None)));
+        assert_eq!(c.learned["AEGS_Gladius"], learned);
+    }
+
+    #[test]
+    fn every_loss_names_its_own_killer() {
+        let (mut c, w) = (Cards::default(), wishes());
+        let at = |health: f32| Snapshot { places: vec!["Stanton".into(), "Daymar".into()], ..person(health) };
+        let ship = Ship { class: "AEGS_Gladius".into(), health: Some(1.0), shields: Some(1.0), ..Ship::default() };
+        let lost = told(News::Lost { ship: "AEGS_Gladius".into(), by: None, why: "combat".into(), dead: true });
+        for (from, name) in [(0.0, "Other"), (100.0, "Another")] {
+            (0..80).for_each(|i| { c.step(from + f64::from(i) * 0.25, &Sight { ship: Some(&ship), ..sight(&at(1.0), &[]) }, &w); });
+            c.step(from + 20.0, &sight(&at(1.0), &lost), &w);
+            c.step(from + 20.5, &sight(&at(0.0), &[]), &w);
+            let got = c.step(from + 21.0, &sight(&at(0.0), &told(News::Crime { by: name.into(), what: "homicide".into() })), &w);
+            let of = |id: &str| got.iter().find(|c| c.id == id).unwrap();
+            assert_eq!(of("who").title, format!("by {name}"));
+            assert_eq!((of("thirty").curves[0].name, of("thirty").curves[1].name), ("Shields", "Hull"), "the craft's own last half minute");
+            assert_eq!(c.step(from + 40.0, &sight(&at(1.0), &[]), &w).iter().find(|c| c.id == "gear").unwrap().title, "Daymar");
+        }
+    }
+
+    #[test]
+    fn what_was_healed_is_not_told_again() {
+        let (mut c, w) = (Cards::default(), wishes());
+        let hurt = |grade: u8, part: &str, tier: u8| told(News::Injury { grade, part: part.into(), tier });
+        c.step(0.0, &sight(&person(0.5), &hurt(3, "torso", 1)), &w);
+        for n in 0..60 {
+            c.step(1.0 + f64::from(n), &sight(&person(1.0), &[]), &w);
+        }
+        let got = c.step(62.0, &sight(&person(0.9), &hurt(1, "left arm", 3)), &w);
+        assert_eq!((got[0].title.as_str(), got[0].lines.len()), ("Tier 3 care needed", 2));
     }
 
     #[test]

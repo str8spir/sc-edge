@@ -1,6 +1,14 @@
 # Changelog
 
 ```
+NEW IN 0.30.2
+- Enough fuel for the way back: a jump cut short teaches the app nothing, where it learned far too low a cost from it. Out
+  of the seat and back in the middle of a jump, the rest of the way is not taken for all of it.
+- Who destroyed your ship: every loss names its own killer, where after the first death the name could stay out. A ship you
+  went down with keeps its own last thirty seconds, and the card for your gear comes then too.
+- Injuries that were healed are not told of again with the next one.
+- Logbook: a jump that was cut short says so, and saves no clip of an arrival.
+
 NEW IN 0.30.1
 - Logbook: a death counts once. It counted for as long as the game's word of it stood there, dozens of times.
 - A look taken from somebody else changes how the HUD looks, and never what it warns you of.
