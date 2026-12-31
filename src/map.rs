@@ -1194,6 +1194,25 @@ impl Mapper {
         }
     }
 
+    /// A command said for one of a switch's two ways: `cmd` is the game's name for just that, `is` how the switch
+    /// stands as far as known, `to` how it is to be. `false` when it is that way already.
+    pub fn say_way(&mut self, t: f64, (text, game): (&str, &str), cmd: &str, is: Option<bool>, to: bool) -> bool {
+        if is == Some(to) {
+            return false;
+        }
+        if self.off {
+            return true;
+        }
+        if self.direct.contains(cmd) {
+            // Its key is a switch: pressed in its place only where that surely ends up the right way.
+            let instead = act(text).filter(|_| is.is_some()).unwrap_or(Act::Nothing);
+            self.orders.push((cmd.to_owned(), instead));
+        } else {
+            self.say(t, text, game);
+        }
+        true
+    }
+
     /// How far the triggers are pulled, as far as it counts.
     pub fn pulls(&self, pull: [u8; 2]) -> [u8; 2] {
         std::array::from_fn(|n| if self.let_go[n] { 0 } else { pull[n] })

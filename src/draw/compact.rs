@@ -370,7 +370,9 @@ pub fn parts(fonts: &Fonts, p: &Panel, scale: f32, split: bool) -> Parts {
         for (n, (name, v)) in p.gauges.iter().enumerate() {
             let x = px + 10.0 + n as f32 * wide;
             let colour = if *v < 25 { RED } else if *v < 50 { AMBER } else { accent };
-            let (text, size) = fit(&fonts.text, &format!("{name} {v}"), 11.5, 9.0, wide - 6.0);
+            // Four of them have less room for their names.
+            let name = match *name { "Shields" if p.gauges.len() > 3 => "Shield", "Hydrogen" if p.gauges.len() > 3 => "Hydro", "Quantum" if p.gauges.len() > 3 => "Quant", n => n };
+            let (text, size) = fit(&fonts.text, &format!("{name} {v}"), 11.5, 8.5, wide - 2.0);
             cv.text(&fonts.text, x + (wide - width(&fonts.text, &text, size)) / 2.0, y + 9.0, &text, size, if *v < 50 { colour } else { WHITE });
             let bar = [x + 4.0, y + 13.0, wide - 8.0, 4.0];
             cv.round(bar, 2.0, 2.0, WHITE, 40, None);

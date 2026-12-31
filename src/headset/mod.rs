@@ -114,6 +114,11 @@ impl Headset {
         self.lock().stage.keys(picture);
     }
 
+    /// The craft, the height and the call to pull up, side by side.
+    pub fn live(&self, picture: Option<Picture>) {
+        self.lock().stage.live(picture);
+    }
+
     /// A sample for a while, to set the place without the game.
     pub fn test(&self, picture: Picture, secs: u64) {
         self.lock().stage.test(picture, Instant::now() + Duration::from_secs(secs));

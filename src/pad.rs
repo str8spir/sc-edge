@@ -196,7 +196,11 @@ pub trait Pad {
     fn fine(&mut self, _motors: Option<[u8; 2]>) {}
     /// A short sound on the pad's speaker, 0 to 1 loud. Only while `fine` is on.
     fn play(&mut self, _sound: crate::speaker::Sound, _volume: f32) {}
-    /// Words on the pad's speaker, one channel at 48 kHz. `false` when it cannot: then they belong elsewhere.
+    /// A beep on the pad's speaker, one channel at 48 kHz. `false` when it cannot: then it belongs elsewhere.
+    fn beep(&mut self, _sound: &[i16], _volume: f32) -> bool {
+        false
+    }
+    /// The same for words.
     fn speak(&mut self, _words: &[i16], _volume: f32) -> bool {
         false
     }
@@ -492,6 +496,14 @@ pub mod real {
             if self.fine.is_some() {
                 self.volume = volume;
                 self.mixer.speak(words.to_vec());
+            }
+            self.fine.is_some()
+        }
+
+        fn beep(&mut self, sound: &[i16], volume: f32) -> bool {
+            if self.fine.is_some() {
+                self.volume = volume;
+                self.mixer.beep(sound.to_vec());
             }
             self.fine.is_some()
         }

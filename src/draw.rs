@@ -10,6 +10,8 @@ pub mod change;
 mod compact;
 mod dials;
 mod line;
+pub mod liquid;
+pub mod live;
 pub mod motion;
 mod rails;
 mod ring;
@@ -862,6 +864,11 @@ pub fn apart(fonts: &Fonts, p: &Panel, scale: f32, span: f32) -> Parts {
         }
     }
     [Some(strip_on(fonts, p, scale, span)), None, None, None]
+}
+
+/// Whether the chosen design shows this, and not the strip in its place.
+pub fn fits(p: &Panel) -> bool {
+    compact::fits(p)
 }
 
 /// The pictures for the screen: whole, or in parts. The rails' sides are always apart.

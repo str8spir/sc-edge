@@ -731,6 +731,11 @@ pub fn lift(strip: &Picture, scale: f32) -> i32 {
     taken(strip, (300.0 * scale) as usize) as i32 + ((10.0 - MARGIN) * scale) as i32
 }
 
+/// How much of a HUD in one piece stands below the live boxes, which are farther apart than the tiles.
+pub fn clear(strip: &Picture, scale: f32) -> i32 {
+    taken(strip, (540.0 * scale) as usize) as i32
+}
+
 /// The same with nothing below them: in the HUD's own place.
 pub fn low(scale: f32) -> i32 {
     ((6.0 - MARGIN) * scale) as i32

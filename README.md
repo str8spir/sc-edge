@@ -15,9 +15,9 @@
 
 **[Watch the full video (about 3 minutes, no sound)](docs/video/sc-edge-montage.mp4)** (made before 0.27.3)
 
-**New in 0.28.3, not yet tried on real hardware:** one single program with a Start and a Logs page, start with Windows, a clip recorder, an AI helper and a new way of reading the controller. Since 0.27.3 also: nine HUD designs, a HUD you can take apart, red alert, check lists and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
+**New in 0.29.0, not yet tried on real hardware:** one single program with a Start and a Logs page, start with Windows, a clip recorder, an AI helper and a new way of reading the controller. Since 0.27.3 also: nine HUD designs, a HUD you can take apart, red alert, check lists and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
 
-[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0283) · [Build](#build)
+[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0290) · [Build](#build)
 
 ## The story
 
@@ -125,6 +125,14 @@ One person plays with it on one PC. **(new)** marks what has not been tried in t
 - **(new)** Rest: after ten seconds without news the HUD thins out, and any press or warning brings it back.
 - Drag and resize the boxes on screen. Ctrl+Alt+H or L3+R3 hides them.
 
+### Your ship, live (new)
+
+- Liquid tanks in the dials that swing as you turn, brake and are hit: hydrogen and quantum fuel in a ship, health and water on foot.
+- A box with your ship filled with what is left of its hull, each shield face around it, and fuel with the minutes left.
+- Altitude on a rolling scale that becomes a landing pad as you come down, then scores how softly you landed.
+- **SINK RATE** and **PULL UP** warnings with an alarm, felt in the grips and L2.
+- Parking-style landing beeps, and a HUD with weight that sways against your turns.
+
 ### Moments (all new)
 
 - **Red alert:** with a missile on its way everything else fades and the decoy button stands large, with how many are left.
@@ -157,6 +165,7 @@ One person plays with it on one PC. **(new)** marks what has not been tried in t
 - **(new)** Proximity chat with the pad's microphone, through a virtual audio cable.
 - **(new)** Answers read aloud, made on your PC, for the headset or always. Ten voices, thirty languages. Off until you download the voice (163 MB) on page Voice.
 - **(new)** In zero-g, Cross held brakes, as in a ship. Both paddles still do.
+- **(new)** Commands that set a state whatever it was: "gear down", "shields off", "lights on", "travel mode", "combat mode" and the like.
 
 ### VR
 
@@ -253,7 +262,7 @@ The voice files are downloaded when you press their button in the settings: Vosk
 Cross-building from Linux: add `--target x86_64-pc-windows-gnu` (needs `mingw-w64`).
 `cargo run --example preview <existing folder>` draws the HUD pictures without the game.
 
-## How to use it (version 0.28.3)
+## How to use it (version 0.29.0)
 
 ### Before the first start
 

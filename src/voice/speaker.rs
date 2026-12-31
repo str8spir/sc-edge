@@ -111,6 +111,36 @@ impl Talker {
     }
 }
 
+/// Short sounds on your usual speakers, one after another in quick time and beside whatever is being said: its device
+/// stays open while they come, for opening it takes longer than a beep.
+pub struct Beeper(std::sync::mpsc::Sender<Vec<i16>>);
+
+impl Beeper {
+    const OPEN: std::time::Duration = std::time::Duration::from_secs(4);
+
+    pub fn start() -> Beeper {
+        let (to, sounds) = std::sync::mpsc::channel::<Vec<i16>>();
+        std::thread::spawn(move || {
+            while let Ok(first) = sounds.recv() {
+                let Some(mut at) = Speaker::usual(48_000) else { continue };
+                at.send(first);
+                while let Ok(next) = sounds.recv_timeout(Self::OPEN) {
+                    at.tidy();
+                    // Behind already: rather leave one out than beep late.
+                    if at.playing.len() < 2 {
+                        at.send(next);
+                    }
+                }
+            }
+        });
+        Beeper(to)
+    }
+
+    pub fn play(&self, sound: Vec<i16>) {
+        let _ = self.0.send(sound);
+    }
+}
+
 impl super::aloud::Out for Speaker {
     fn send(&mut self, sound: Vec<i16>) {
         Speaker::send(self, sound);

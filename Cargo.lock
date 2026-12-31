@@ -928,7 +928,7 @@ dependencies = [
 
 [[package]]
 name = "sc-edge"
-version = "0.28.3"
+version = "0.29.0"
 dependencies = [
  "flate2",
  "fontdue",

@@ -72,7 +72,11 @@ fn checks(s: &Ship) -> Vec<Check> {
         all.push(switch("Guns", s.weapons_off));
     }
     all.extend(s.health.map(|v| much("Hull", v, 0.6)));
-    all.extend(s.hydrogen.map(|v| much("Fuel", v, 0.25)));
+    // Both tanks on one line: hydrogen to fly with, and the quantum drive's own.
+    all.extend(match (s.hydrogen, s.quantum_fuel) {
+        (Some(h), Some(q)) => Some(Check { what: "Fuel", how: format!("{}%, quantum {}%", (h * 100.0).round(), (q * 100.0).round()), good: Some(h.min(q) > 0.25) }),
+        (h, q) => h.or(q).map(|v| much("Fuel", v, 0.25)),
+    });
     all.extend(s.decoys.map(|n| Check { what: "Decoys", how: n.to_string(), good: Some(n > 0) }));
     all
 }

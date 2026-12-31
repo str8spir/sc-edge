@@ -6,6 +6,8 @@ use crate::snapshot::{Place, Snapshot};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Say {
+    PullUp,
+    SinkRate,
     Missile,
     ShieldsDown,
     Hull,
@@ -17,6 +19,8 @@ pub enum Say {
     Decoys,
     Fuel10,
     Fuel20,
+    Quantum10,
+    Quantum20,
     Ready,
     TenSeconds,
     Objective,
@@ -32,7 +36,10 @@ pub enum Say {
 }
 
 /// Every line: its name in the voice files, and its words.
-pub const LINES: [(Say, &str, &str); 23] = [
+pub const LINES: [(Say, &str, &str); 27] = [
+    // These two come with a sound of their own and are said by the main loop, over anything else.
+    (Say::PullUp, "pull-up", "Pull up! Pull up!"),
+    (Say::SinkRate, "sink-rate", "Sinking too fast."),
     (Say::Missile, "missile", "Missile incoming."),
     (Say::ShieldsDown, "shields-down", "Shields are down."),
     (Say::Hull, "hull", "The hull is failing."),
@@ -44,6 +51,8 @@ pub const LINES: [(Say, &str, &str); 23] = [
     (Say::Decoys, "decoys", "No decoys left."),
     (Say::Fuel10, "fuel-10", "Fuel at ten percent."),
     (Say::Fuel20, "fuel-20", "Fuel at twenty percent."),
+    (Say::Quantum10, "quantum-10", "Quantum fuel at ten percent."),
+    (Say::Quantum20, "quantum-20", "Quantum fuel at twenty percent."),
     (Say::Ready, "ready", "Quantum drive ready."),
     (Say::TenSeconds, "ten-seconds", "Ten seconds to arrival."),
     (Say::Objective, "objective", "New objective."),
@@ -113,6 +122,8 @@ impl Copilot {
             (Say::ShieldsOff, shields.is_some_and(|v| v.shields_off && !v.engines_off && v.speed > 30.0), 8.0),
             (Say::Fuel10, ship.is_some_and(|v| v.hydrogen.is_some_and(|h| h > 0.0 && h < 0.10)), 1.0),
             (Say::Fuel20, ship.is_some_and(|v| v.hydrogen.is_some_and(|h| (0.10..0.20).contains(&h))), 1.0),
+            (Say::Quantum10, ship.is_some_and(|v| v.quantum_fuel.is_some_and(|q| q < 0.10)), 1.0),
+            (Say::Quantum20, ship.is_some_and(|v| v.quantum_fuel.is_some_and(|q| (0.10..0.20).contains(&q))), 1.0),
             (Say::Ready, ship.is_some_and(|v| v.quantum_ready()), 0.3),
         ];
         // The first look says how things are already; only what changes from there is news.

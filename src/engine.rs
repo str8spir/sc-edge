@@ -44,13 +44,17 @@ pub struct Strengths {
     pub tractor: f32,
     /// The ticks on the way down to the ground.
     pub landing: f32,
+    /// What a steady speed leaves of the engines and the air.
+    pub cruise: f32,
+    /// The "pull up" warning.
+    pub pullup: f32,
     /// Your own heart and breath.
     pub body: f32,
 }
 
 impl Default for Strengths {
     fn default() -> Self {
-        Strengths { triggers: 1.0, rumble: 1.0, light: 1.0, engine: 1.0, weapons: 1.0, hits: 1.0, vehicle: 1.0, alerts: 1.0, steps: 1.0, tractor: 1.0, landing: 1.0, body: 1.0 }
+        Strengths { triggers: 1.0, rumble: 1.0, light: 1.0, engine: 1.0, weapons: 1.0, hits: 1.0, vehicle: 1.0, alerts: 1.0, steps: 1.0, tractor: 1.0, landing: 1.0, body: 1.0, cruise: 0.15, pullup: 1.0 }
     }
 }
 
@@ -78,6 +82,13 @@ pub struct Engine {
     next_tick: f64,
     /// Coming down on something, for the HUD.
     pub approach: Option<Approach>,
+    /// True only in the step in which a landing tick starts.
+    pub landing_tick: bool,
+    /// Seconds to the ground, while you should pull up.
+    pub pull_up: Option<f32>,
+    ground: crate::pullup::PullUp,
+    next_pull: f64,
+    ticked: f64,
     hum: hum::Hum,
     next_warning: f64,
     next_ready: f64,
@@ -167,6 +178,11 @@ impl Default for Engine {
             landing: Landing::default(),
             next_tick: 0.0,
             approach: None,
+            landing_tick: false,
+            pull_up: None,
+            ground: Default::default(),
+            next_pull: 0.0,
+            ticked: f64::NEG_INFINITY,
             hum: hum::Hum::default(),
             next_warning: 0.0,
             next_near: 0.0,
@@ -260,6 +276,7 @@ impl Engine {
     /// `t` in seconds, `pull` as L2 and R2 are. `None` for a game that is not there or stands still.
     pub fn step(&mut self, t: f64, game: Option<&Snapshot>, held: &Held, pull: [u8; 2]) -> Step {
         self.gauged |= self.gauge;
+        self.landing_tick = false;
         let Some(s) = game else {
             let (tune, learn) = (std::mem::take(&mut self.tune), std::mem::take(&mut self.learn));
             *self = Engine { strengths: self.strengths, ping: self.ping, gauge: self.gauge, gauged: self.gauged, wall: self.wall, hold: self.hold, tune, learn, ..Engine::default() };
@@ -389,6 +406,23 @@ impl Engine {
             }
         }
 
+        // The drive winding up: R2 grows heavier; the click when it is ready is the jump's own.
+        if let Some(ship) = ship.filter(|v| !layer.on_foot() && layer != Layer::Menu && s.mode == Mode::QuantumNavigation as i32 && !v.quantum_ready()) {
+            if ship.spool > 0.02 && ship.spool < 0.999 && ship.quantum != Quantum::Traveling as i32 {
+                r2 = Effect::Resist { from: 2, force: 1 + (ship.spool * 6.0) as u8 };
+            }
+        }
+        // A tap on L2 with each landing tick; a finger resting there feels where the ground is.
+        if t - self.ticked < 0.08 && self.strengths.landing > 0.0 && !layer.on_foot() && layer != Layer::Menu {
+            l2 = Effect::Shake { from: 0, force: 5, hz: 40 };
+        }
+        // The stick shaker: on L2, so that a gun on R2 keeps its own feel.
+        if self.pull_up.is_some() && self.strengths.pullup > 0.0 && !layer.on_foot() && layer != Layer::Menu {
+            l2 = Effect::Shake { from: 0, force: 7, hz: 14 };
+            if pull[1] < 30 {
+                r2 = l2;
+            }
+        }
         // In a seat, a ship's own trigger force and grip strength, where R2 is not a gun.
         if !layer.on_foot() && !gun_up {
             (l2, r2) = (l2.scaled(body.trigger), r2.scaled(body.trigger));
@@ -425,7 +459,19 @@ impl Engine {
                 l2: l2.scaled(by.triggers * BOOST),
                 r2: r2.scaled(by.triggers * BOOST),
                 motors: motors.map(|m| ((m * by.rumble * BOOST).clamp(0.0, 1.0) * 255.0).round() as u8),
-                light: (by.light > 0.0).then(|| colour(t, s, ship, layer)).flatten().map(|c| c.map(|v| (f32::from(v) * by.light.min(1.0)) as u8)),
+                light: (by.light > 0.0).then(|| {
+                    if self.pull_up.is_some() && self.strengths.pullup > 0.0 {
+                        // Two and a half times a second: quicker flashes can harm.
+                        Some(if (t * 5.0) as i64 % 2 == 0 { [255, 0, 0] } else { [0, 0, 0] })
+                    } else if t - self.ticked < 0.1 {
+                        Some([0, 255, 60])
+                    } else if ship.is_some_and(|v| !v.missile && [v.hydrogen, v.quantum_fuel].iter().flatten().any(|h| *h < 0.15)) && t % 3.0 < 0.6 {
+                        // Fuel running low: amber now and then, over the shields.
+                        Some([255, 120, 0])
+                    } else {
+                        colour(t, s, ship, layer)
+                    }
+                }).flatten().map(|c| c.map(|v| (f32::from(v) * by.light.min(1.0)) as u8)),
                 // Switched off after they were in use, they go out; never in use, they are left alone.
                 lamps: if self.gauge { gauge(s, ship) } else { self.gauged.then_some(0) },
             },
@@ -443,6 +489,13 @@ impl Engine {
     /// A light tick in the hand: a step of the speed limiter.
     pub fn tick(&mut self, t: f64) {
         self.pushes.push((t, push(0.0, 0.35 * self.strengths.vehicle.min(1.0), 0.025)));
+    }
+
+    /// A sound for the pad's speaker; few are kept if nobody takes them.
+    fn sound(&mut self, s: crate::speaker::Sound) {
+        if self.sounds.len() < 8 {
+            self.sounds.push(s);
+        }
     }
 
     /// Turns the D-BOX feed's news into pushes. `gun` is R2's feel for what you hold or fly with.
@@ -896,7 +949,7 @@ impl Engine {
     /// What goes on all the time.
     fn steadily(&mut self, t: f64, s: &Snapshot, ship: Option<&Ship>, layer: Layer) -> [f32; 2] {
         if matches!(layer, Layer::NotInGame | Layer::Menu | Layer::Down) {
-            (self.missile_since, self.approach) = (None, None);
+            (self.missile_since, self.approach, self.pull_up) = (None, None, None);
             return [0.0; 2];
         }
         let from = self.pushes.len();
@@ -946,23 +999,36 @@ impl Engine {
             add(0.6 * jump, 0.35 * jump);
         }
         let Some(ship) = ship else {
-            (self.missile_since, self.approach) = (None, None);
+            (self.missile_since, self.approach, self.pull_up) = (None, None, None);
             return m;
         };
         let own = profile(ship);
         // Like a parking sensor: quicker the nearer the ground is.
         self.approach = self.landing.step(t, Some(ship));
         let ticks = self.approach.and_then(|a| a.every());
-        if let Some(every) = ticks.filter(|_| t >= self.next_tick) {
+        self.pull_up = self.ground.step(t, Some(ship));
+        if self.pull_up.is_some() && self.strengths.pullup > 0.0 && t >= self.next_pull {
+            // Two hard blows, left then right, again and again: nothing else feels like it.
+            let by = self.strengths.pullup;
+            self.pushes.push((t, push((0.9 * by).min(1.0), 0.0, 0.11)));
+            self.pushes.push((t + 0.13, push(0.0, (1.0 * by).min(1.0), 0.11)));
+            self.next_pull = t + 0.36;
+        }
+        // The warning says more than the ticks.
+        if let Some(every) = ticks.filter(|_| t >= self.next_tick && self.pull_up.is_none()) {
             let near = 1.0 - (every as f32 - 0.1);
-            self.pushes.push((t, push((0.10 + 0.15 * near) * self.strengths.landing, (0.25 + 0.30 * near) * self.strengths.landing, 0.035)));
+            // Long and hard enough for the motors to get going, and to stand out.
+            let by = |v: f32| (v * self.strengths.landing).min(1.0);
+            self.pushes.push((t, push(by(0.40 + 0.30 * near), by(0.55 + 0.35 * near), 0.08)));
             self.next_tick = t + every;
+            self.landing_tick = true;
+            self.ticked = t;
         }
         let jumping = ship.quantum == Quantum::Traveling as i32;
         let uneven = 1.0 + own.map_or(0.0, |p| p.rattle) * (noise(t) - 0.5) * 1.6;
         // The engines. A ground vehicle has a pedal for that (`step`), and in a jump there is the drive.
         if let Some(p) = own.filter(|_| !ship.ground || ship.hover) {
-            let work = hum::Work { running: !ship.engines_off && !jumping, landed: ship.landed, speed: ship.speed, boost: if ship.boosting { ship.boost.max(0.5) } else { 0.0 }, g: ship.g };
+            let work = hum::Work { running: !ship.engines_off && !jumping, landed: ship.landed, speed: ship.speed, boost: if ship.boosting { ship.boost.max(0.5) } else { 0.0 }, g: ship.g, cruise: self.strengths.cruise };
             let mut mine = self.tune.hum(&ship.class);
             mine.strength *= self.strengths.engine;
             let [heavy, light] = self.hum.step(t, p.engine, mine, work);
@@ -984,6 +1050,7 @@ impl Engine {
             if t >= self.next_warning {
                 self.pushes.push((t, push(0.45, 0.70, 0.06)));
                 self.next_warning = t + 1.0 / (2.5 + (t - since)).min(8.0);
+                self.sound(crate::speaker::Sound::Missile);
             }
         } else {
             self.missile_since = None;
@@ -1006,7 +1073,7 @@ impl Engine {
         // Air rushing by: denser and faster is stronger.
         let rush = (ship.air * ship.speed * ship.speed / 120_000.0).min(1.0);
         if !ship.landed && rush > 0.05 {
-            add(0.0, 0.16 * rush * uneven);
+            add(0.0, 0.16 * rush * uneven * self.hum.quiet_or_full());
         }
         if ship.gunfire > 0.02 {
             add(0.6 * ship.gunfire, 0.5 * ship.gunfire);
@@ -1028,6 +1095,10 @@ impl Engine {
         let brake = self.braking(t, ship, layer);
         add(brake, brake * 0.3);
         m = m.map(|v| v * by.min(1.5));
+        // Between the ticks of a landing it goes almost still, or they drown.
+        if ticks.is_some() && self.strengths.landing > 0.0 {
+            m = m.map(|v| v * 0.25);
+        }
         // A warning or a hit is not to be drowned: the rest steps back.
         if ship.missile || self.pushes.iter().any(|(at, p)| t >= *at && t < at + p.secs && p.heavy.max(p.light) > 0.5) {
             m = [0.0; 2];

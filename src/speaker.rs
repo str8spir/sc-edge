@@ -56,6 +56,7 @@ pub struct Mixer {
     noise: u32,
     /// Words being spoken, and how far they are.
     words: (Vec<i16>, usize),
+    beeps: (Vec<i16>, usize),
 }
 
 impl Mixer {
@@ -76,8 +77,13 @@ impl Mixer {
         self.words = (words, 0);
     }
 
+    /// A beep or an alarm, beside what is said and in place of the one before.
+    pub fn beep(&mut self, sound: Vec<i16>) {
+        self.beeps = (sound, 0);
+    }
+
     pub fn silent(&self) -> bool {
-        self.playing.is_empty() && self.words.1 >= self.words.0.len()
+        self.playing.is_empty() && self.words.1 >= self.words.0.len() && self.beeps.1 >= self.beeps.0.len()
     }
 
     fn sample(&mut self) -> f32 {
@@ -98,6 +104,10 @@ impl Mixer {
             self.words.1 += 1;
             // The rest steps back under it.
             sum = sum * 0.5 + f32::from(*word) / 32_768.0;
+        }
+        if let Some(beep) = self.beeps.0.get(self.beeps.1) {
+            self.beeps.1 += 1;
+            sum = sum * 0.7 + f32::from(*beep) / 32_768.0;
         }
         sum.clamp(-1.0, 1.0)
     }

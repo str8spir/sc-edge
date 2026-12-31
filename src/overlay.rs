@@ -18,8 +18,14 @@ pub const RIGHT: usize = 6;
 /// What comes up above the strip, and moves.
 pub const POPUPS: usize = 7;
 pub const MORE: usize = 8;
-pub const SLOTS: usize = 9;
-pub const NAMES: [&str; SLOTS] = ["buttons", "chat", "presses", "alerts", "keyboard", "left", "right", "popups", "more"];
+/// What your craft is doing: shields and tanks, the height, and the call to pull up.
+pub const CRAFT: usize = 9;
+pub const HEIGHT: usize = 10;
+pub const CALL: usize = 11;
+pub const SLOTS: usize = 12;
+pub const NAMES: [&str; SLOTS] = ["buttons", "chat", "presses", "alerts", "keyboard", "left", "right", "popups", "more", "craft", "height", "call"];
+/// The boxes that lean with the HUD as you turn.
+pub const LEANS: [usize; 7] = [STRIP, LEFT, RIGHT, POPUPS, MORE, CRAFT, HEIGHT];
 /// The HUD's own, in the order of `draw::PARTS`.
 pub const HUD: [usize; 4] = [STRIP, LEFT, RIGHT, MORE];
 
@@ -101,7 +107,7 @@ impl Layout {
         match slot {
             STRIP if self.stand == Stand::Whole => own,
             // What comes up above the HUD grows with it, and by itself on top of that.
-            _ if HUD.contains(&slot) || slot == POPUPS => own * self.all(),
+            _ if HUD.contains(&slot) || [POPUPS, CRAFT, HEIGHT].contains(&slot) => own * self.all(),
             _ => own,
         }
     }
@@ -183,6 +189,13 @@ pub fn unmoved(slot: usize, corner: &str, stand: Stand, (sw, sh): (i32, i32), (w
         // Right above what the game itself shows down there: its status on the left, the gun's keys on the right.
         (LEFT, _) => return (side, sh * 875 / 1000),
         (RIGHT, _) => return (sw - side, sh * 755 / 1000),
+        // On both sides of what you fly at, on top of the strip; the call well above the middle.
+        // On top of a HUD in one piece they leave its middle to what comes up there; between two hands they are nearer.
+        (CRAFT, Stand::Whole) => return (sw / 2 - sh * 37 / 100, sh - 28 - strip),
+        (HEIGHT, Stand::Whole) => return (sw / 2 + sh * 37 / 100, sh - 28 - strip),
+        (CRAFT, _) => return (sw / 2 - sh * 21 / 100, sh - 28 - strip),
+        (HEIGHT, _) => return (sw / 2 + sh * 21 / 100, sh - 28 - strip),
+        (CALL, _) => return (sw / 2, sh * 33 / 100),
         _ => {}
     }
     match corner {
@@ -239,10 +252,14 @@ pub fn reset() {}
 #[cfg(not(windows))]
 pub fn lift(_by: i32) {}
 #[cfg(not(windows))]
+pub fn clear(_by: i32) {}
+#[cfg(not(windows))]
+pub fn lean(_x: i32, _y: i32, _moving: bool) {}
+#[cfg(not(windows))]
 pub fn nudge(_dx: i32, _dy: i32, _zoom: f32) {}
 
 #[cfg(windows)]
-pub use win::{across, edit, keep_in, lift, nudge, reset, show, unseen};
+pub use win::{across, clear, edit, keep_in, lean, lift, nudge, reset, show, unseen};
 
 #[cfg(windows)]
 pub fn start(slot: usize, corner: &str, shown: Shown) {
@@ -255,7 +272,7 @@ pub fn start(slot: usize, corner: &str, shown: Shown) {
 
 #[cfg(windows)]
 mod win {
-    use super::{hangs, unmoved, Layout, Shown, Stand, HUD, MORE, POPUPS, SLOTS, STRIP};
+    use super::{hangs, unmoved, Layout, Shown, Stand, CALL, CRAFT, HEIGHT, HUD, LEANS, MORE, POPUPS, SLOTS, STRIP};
     use std::path::PathBuf;
     use std::ptr::{null, null_mut};
     use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::SeqCst};
@@ -277,6 +294,11 @@ mod win {
     /// the strip's own pixels.
     static STRIP_AT: [AtomicI32; 2] = [AtomicI32::new(0), AtomicI32::new(0)];
     static LIFT: AtomicI32 = AtomicI32::new(0);
+    /// How much of the strip's own picture is taken from below, where the live boxes stand on it.
+    static CLEAR: AtomicI32 = AtomicI32::new(0);
+    /// How far the HUD leans from its place now, and whether that changes: then its windows look more often.
+    static LEAN: [AtomicI32; 2] = [AtomicI32::new(0), AtomicI32::new(0)];
+    static LEANING: AtomicBool = AtomicBool::new(false);
     /// Left out of what is filmed off the screen.
     static UNSEEN: AtomicBool = AtomicBool::new(false);
     static REFUSED: AtomicBool = AtomicBool::new(false);
@@ -290,6 +312,9 @@ mod win {
         editing: bool,
         ticks: u32,
         unseen: bool,
+        /// How often it looks now, in milliseconds, and the size of what was drawn last.
+        every: u32,
+        size: (i32, i32),
     }
 
     struct Held(MutexGuard<'static, Option<Layout>>);
@@ -374,6 +399,18 @@ mod win {
         LIFT.store(by, SeqCst);
     }
 
+    /// How high the HUD reaches below the live boxes, in the strip's own pixels.
+    pub fn clear(by: i32) {
+        CLEAR.store(by, SeqCst);
+    }
+
+    /// Moves the HUD from its place by so many pixels, for as long as you are thrown about.
+    pub fn lean(x: i32, y: i32, moving: bool) {
+        LEAN[0].store(x, SeqCst);
+        LEAN[1].store(y, SeqCst);
+        LEANING.store(moving, SeqCst);
+    }
+
     /// Keeps the HUD out of clips; you still see it. True once when Windows would not have it.
     pub fn unseen(on: bool) -> bool {
         UNSEEN.store(on, SeqCst);
@@ -409,6 +446,11 @@ mod win {
         if slot == MORE && strip[1] != 0 && l.stand != Stand::Whole {
             return if strip[1] < sh / 3 { (strip[0], strip[1] + 4 + size.1) } else { (strip[0], sh - 16 - high) };
         }
+        // The strip's picture has room at its top that is empty most of the time: they stand on what is in it.
+        if [CRAFT, HEIGHT].contains(&slot) && l.stand == Stand::Whole && strip[1] > sh / 3 {
+            let (x, _) = unmoved(slot, "", l.stand, (sw, sh), size, 0);
+            return (x, strip[1] - (CLEAR.load(SeqCst) as f32 * l.zoom(STRIP)) as i32 - 10);
+        }
         unmoved(slot, SHOWN[slot].get().map_or("", |s| s.1.as_str()), l.stand, (sw, sh), size, if slot == MORE { high } else { high + more })
     }
 
@@ -432,10 +474,18 @@ mod win {
         let state = Box::into_raw(Box::new(State { slot, seen: u64::MAX, ..State::default() }));
         SetWindowLongPtrW(window, GWLP_USERDATA, state as isize);
         // Popups move: their window looks more often.
-        SetTimer(window, 1, if slot == POPUPS { 16 } else { 40 }, None);
+        SetTimer(window, 1, usual(slot), None);
         let mut m = std::mem::zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
             DispatchMessageW(&m);
+        }
+    }
+
+    fn usual(slot: usize) -> u32 {
+        match slot {
+            POPUPS => 16,
+            CRAFT | HEIGHT | CALL => 25,
+            _ => 40,
         }
     }
 
@@ -468,6 +518,12 @@ mod win {
         if st.moving {
             return;
         }
+        let leans = LEANS.contains(&st.slot) && !editing;
+        let every = if leans && LEANING.load(SeqCst) { 16 } else { usual(st.slot) };
+        if every != st.every {
+            st.every = every;
+            SetTimer(window, 1, every, None);
+        }
         let l = layout();
         let placed = picture_size(st.slot).and_then(|p| place(&l, st.slot).map(|at| (p.0, at)));
         let by_itself = l.spot(st.slot).is_none();
@@ -496,16 +552,19 @@ mod win {
             MORE => MORE_HIGH.store(if by_itself && y > sh / 3 { h + 4 } else { 0 }, SeqCst),
             _ => {}
         }
+        let (x, y) = if leans { (x + LEAN[0].load(SeqCst), y + LEAN[1].load(SeqCst)) } else { (x, y) };
         let mut now: RECT = std::mem::zeroed();
         GetWindowRect(window, &mut now);
-        let same = now.left == x && now.top == y && now.right - now.left == w && now.bottom - now.top == h && IsWindowVisible(window) != 0;
+        let hidden = IsWindowVisible(window) == 0;
+        let same = now.left == x && now.top == y && now.right - now.left == w && now.bottom - now.top == h && !hidden;
         // Raised only when something changes, and now and then: boxes that keep raising over each other flicker.
         st.ticks += 1;
         if !same || st.ticks % 50 == 0 {
             SetWindowPos(window, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         }
-        if st.seen != n || !same {
-            st.seen = n;
+        // Only moved, it keeps what is on it.
+        if st.seen != n || hidden || st.size != (w, h) {
+            (st.seen, st.size) = (n, (w, h));
             draw(window, st.slot, w, h);
         }
     }
@@ -584,23 +643,37 @@ mod win {
 /// The picture resized into `to`, blue first and each colour already scaled by its alpha, as Windows wants.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn premultiplied(rgba: &[u8], w: usize, h: usize, to: &mut [u8], tw: usize, th: usize) {
-    let at = |x: usize, y: usize| {
-        let p = &rgba[(y * w + x) * 4..][..4];
-        let a = f32::from(p[3]);
-        [f32::from(p[2]) * a / 255.0, f32::from(p[1]) * a / 255.0, f32::from(p[0]) * a / 255.0, a]
+    let scaled = |v: u8, a: u32| ((u32::from(v) * a + 127) / 255) as u8;
+    let ready = |row: &[u8], to: &mut [u8]| {
+        for (p, q) in row.chunks_exact(4).zip(to.chunks_exact_mut(4)) {
+            let a = u32::from(p[3]);
+            if a == 0 {
+                q.fill(0);
+            } else {
+                q.copy_from_slice(&[scaled(p[2], a), scaled(p[1], a), scaled(p[0], a), p[3]]);
+            }
+        }
     };
-    for y in 0..th {
-        let fy = ((y as f32 + 0.5) * h as f32 / th as f32 - 0.5).clamp(0.0, (h - 1) as f32);
-        let (y0, ky) = (fy as usize, fy.fract());
-        for x in 0..tw {
-            let fx = ((x as f32 + 0.5) * w as f32 / tw as f32 - 0.5).clamp(0.0, (w - 1) as f32);
-            let (x0, kx) = (fx as usize, fx.fract());
-            let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
-            let (a, b, c, d) = (at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1));
-            for i in 0..4 {
-                let top = a[i] + (b[i] - a[i]) * kx;
-                let low = c[i] + (d[i] - c[i]) * kx;
-                to[(y * tw + x) * 4 + i] = (top + (low - top) * ky + 0.5) as u8;
+    // Most of the time nothing is resized, and boxes that move are drawn thirty times a second.
+    if (w, h) == (tw, th) {
+        return ready(rgba, to);
+    }
+    let mut all = vec![0; w * h * 4];
+    ready(rgba, &mut all);
+    // Between which two pixels each one lies, and how far towards the second, in parts of 256.
+    let along = |n: usize, of: usize| -> Vec<(usize, usize, u32)> {
+        (0..of).map(|i| {
+            let f = ((i as f32 + 0.5) * n as f32 / of as f32 - 0.5).clamp(0.0, (n - 1) as f32);
+            (f as usize, (f as usize + 1).min(n - 1), (f.fract() * 256.0) as u32)
+        }).collect()
+    };
+    let columns = along(w, tw);
+    for ((y0, y1, ky), row) in along(h, th).into_iter().zip(to.chunks_exact_mut(tw * 4)) {
+        let (upper, lower) = (&all[y0 * w * 4..][..w * 4], &all[y1 * w * 4..][..w * 4]);
+        for ((x0, x1, kx), q) in columns.iter().zip(row.chunks_exact_mut(4)) {
+            let part = |row: &[u8], i: usize| u32::from(row[x0 * 4 + i]) * (256 - kx) + u32::from(row[x1 * 4 + i]) * kx;
+            for (i, q) in q.iter_mut().enumerate() {
+                *q = ((part(upper, i) * (256 - ky) + part(lower, i) * ky + 32_768) >> 16) as u8;
             }
         }
     }

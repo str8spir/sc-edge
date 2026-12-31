@@ -1,4 +1,6 @@
 # What you can say while holding Mute + R1, and the key each sends once.
+# `on` and `off`: what switches it that way whatever it was before, with the game's own name for that.
+# `do = "none"` with a `cmd`: the game has no key for it, so it is offered only while the game takes it by name.
 # `in`: where it works, as in sc-controls.toml. Eject, self-destruct and leaving the seat are left out on purpose.
 
 [[command]]
@@ -6,6 +8,8 @@ id = "gear"
 t = "Landing gear"
 say = ["landing gear", "gear"]
 do = "key:n"
+on = { say = ["gear down"], cmd = "v_deploy_landing_system" }
+off = { say = ["gear up"], cmd = "v_retract_landing_system" }
 in = ["ship"]
 
 [[command]]
@@ -13,6 +17,8 @@ id = "lights"
 t = "Lights"
 say = ["lights", "headlights"]
 do = "key:l"
+on = { say = ["lights on"], cmd = "v_lights_on" }
+off = { say = ["lights off"], cmd = "v_lights_off" }
 in = ["ship"]
 
 [[command]]
@@ -28,6 +34,8 @@ t = "All doors"
 say = ["all doors", "doors"]
 do = "key:slash"
 game = "spaceship_movement/v_toggle_all_doors"
+on = { say = ["open doors"], cmd = "v_open_all_doors" }
+off = { say = ["close doors"], cmd = "v_close_all_doors" }
 in = ["ship", "car"]
 
 [[command]]
@@ -42,6 +50,8 @@ id = "power"
 t = "Power"
 say = ["power", "main power"]
 do = "key:u"
+on = { say = ["power on"], cmd = "v_power_set_on" }
+off = { say = ["power off"], cmd = "v_power_set_off" }
 in = ["ship", "car"]
 
 [[command]]
@@ -49,6 +59,8 @@ id = "engines"
 t = "Engines"
 say = ["engines"]
 do = "key:i"
+on = { say = ["engines on"], cmd = "v_power_set_thrusters_on" }
+off = { say = ["engines off"], cmd = "v_power_set_thrusters_off" }
 in = ["ship", "car"]
 
 [[command]]
@@ -56,6 +68,8 @@ id = "shields"
 t = "Shields"
 say = ["shields"]
 do = "key:o"
+on = { say = ["shields on"], cmd = "v_power_set_shields_on" }
+off = { say = ["shields off"], cmd = "v_power_set_shields_off" }
 in = ["ship", "car"]
 
 [[command]]
@@ -63,6 +77,8 @@ id = "guns"
 t = "Weapons power"
 say = ["weapons power", "guns"]
 do = "key:p"
+on = { say = ["weapons on"], cmd = "v_power_set_weapons_on" }
+off = { say = ["weapons off"], cmd = "v_power_set_weapons_off" }
 in = ["ship", "car"]
 
 [[command]]
@@ -92,6 +108,8 @@ t = "Master mode"
 say = ["master mode", "switch mode"]
 do = "longkey:b"
 game = "spaceship_movement/v_master_mode_cycle_long"
+on = { say = ["travel mode"], cmd = "v_master_mode_set_nav" }
+off = { say = ["combat mode"], cmd = "v_master_mode_set_scm" }
 in = ["ship"]
 
 [[command]]
@@ -144,8 +162,10 @@ in = ["foot", "eva", "ship", "seated", "car", "turret"]
 [[command]]
 id = "wings"
 t = "Wing config"
-say = ["wing config", "wings"]
+say = ["wings", "wing mode"]
 do = "key:lalt+k"
+on = { say = ["wings out"], cmd = "v_transform_deploy" }
+off = { say = ["wings in"], cmd = "v_transform_retract" }
 in = ["ship"]
 
 [[command]]
@@ -153,6 +173,8 @@ id = "vtol"
 t = "VTOL"
 say = ["vertical mode", "hover mode"]
 do = "key:k"
+on = { say = ["vertical on"], cmd = "v_vtol_on" }
+off = { say = ["vertical off"], cmd = "v_vtol_off" }
 in = ["ship"]
 
 [[command]]
@@ -201,3 +223,43 @@ say = ["theater mode"]
 do = "key:lalt+num5"
 game = "player_input_optical_tracking/hmd_theater_mode_toggle"
 in = ["vr"]
+
+[[command]]
+id = "scan"
+t = "Scan mode"
+say = ["scan mode"]
+do = "none"
+cmd = "v_set_scan_mode"
+in = ["ship"]
+
+[[command]]
+id = "docking"
+t = "Request docking"
+say = ["request docking", "docking request"]
+do = "none"
+cmd = "v_toggle_docking_request"
+in = ["ship"]
+
+[[command]]
+id = "hail"
+t = "Hail target"
+say = ["hail target"]
+do = "none"
+cmd = "v_target_hail"
+in = ["ship"]
+
+[[command]]
+id = "turret-one"
+t = "Remote turret 1"
+say = ["turret one"]
+do = "none"
+cmd = "v_enter_remote_turret_1"
+in = ["ship"]
+
+[[command]]
+id = "turret-two"
+t = "Remote turret 2"
+say = ["turret two"]
+do = "none"
+cmd = "v_enter_remote_turret_2"
+in = ["ship"]

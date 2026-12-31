@@ -2,6 +2,7 @@
 //! can hold up a button. With nothing new, and nothing on its way, it sleeps.
 
 use crate::draw::change::{bend, Change, Finish};
+use crate::draw::liquid::{self, Level, Wave};
 use crate::draw::things::{self, Flight, Which, BOOT};
 use crate::draw::{self, Design, Fonts, Parts, Picture, Shown};
 use crate::headset::Headset;
@@ -32,11 +33,13 @@ pub struct How {
     pub rest: Option<(f32, f32)>,
     /// In a ship's seat it starts up like the ship does, and folds to a line as you get up.
     pub boot: bool,
+    /// What the dials hold sloshes about.
+    pub slosh: bool,
 }
 
 impl Default for How {
     fn default() -> Self {
-        How { scale: 1.0, span: draw::WIDTH, split: false, parts: [true; 4], change: Change::Fade, finish: Finish::Solid, curve: 0.0, editing: false, headset: None, rest: None, boot: false }
+        How { scale: 1.0, span: draw::WIDTH, split: false, parts: [true; 4], change: Change::Fade, finish: Finish::Solid, curve: 0.0, editing: false, headset: None, rest: None, boot: false, slosh: true }
     }
 }
 
@@ -66,7 +69,7 @@ impl Screen {
         let me = Screen(Arc::default());
         let it = me.clone();
         std::thread::spawn(move || {
-            let mut still = Still { fonts, how: How::default(), panel: None, strip: None, shown: Default::default(), going: None, rest: Rest::default(), alarm: Alarm::default(), lift: (0, false) };
+            let mut still = Still { fonts, how: How::default(), panel: None, strip: None, shown: Default::default(), going: None, rest: Rest::default(), alarm: Alarm::default(), lift: (0, false), tanks: Tanks::default() };
             loop {
                 let mail = it.wait(still.due());
                 still.step(mail, &windows, &headset);
@@ -118,7 +121,48 @@ struct Still {
     alarm: Alarm,
     /// How far up what comes up above the HUD stands, and whether that was told while a missile is coming.
     lift: (i32, bool),
+    tanks: Tanks,
 }
+
+/// What the dials hold.
+#[derive(Default)]
+struct Tanks {
+    names: [Option<&'static str>; 2],
+    levels: [Level; 2],
+    wave: Wave,
+    /// When it last moved on.
+    at: Option<Instant>,
+}
+
+impl Tanks {
+    /// Moves on to now, towards what the panel says.
+    fn step(&mut self, of: &[Option<(&'static str, u8)>; 2], slosh: bool) {
+        let secs = self.at.replace(Instant::now()).map_or(0.0, |t| t.elapsed().as_secs_f32().min(0.2));
+        let names = of.map(|t| t.map(|t| t.0));
+        for (n, name) in names.iter().enumerate() {
+            if *name != self.names[n] {
+                // Another tank fills up anew.
+                self.levels[n] = Level::default();
+            }
+        }
+        self.names = names;
+        for (l, t) in self.levels.iter_mut().zip(of) {
+            l.step(secs, t.map_or(0.0, |t| f32::from(t.1) / 100.0));
+        }
+        if slosh {
+            self.wave.step(secs);
+        }
+    }
+
+    /// How long until the next picture of them.
+    fn due(&self, of: &[Option<(&'static str, u8)>; 2]) -> Duration {
+        let fills = self.levels.iter().zip(of).any(|(l, t)| t.is_some_and(|t| l.moves(f32::from(t.1) / 100.0)));
+        Duration::from_millis(if fills || self.wave.lively() { 33 } else { 90 })
+    }
+}
+
+/// Thinner than this nobody sees them move.
+const SEEN: f32 = 0.3;
 
 /// How the HUD goes over from one picture to the next.
 #[derive(Clone, Copy, PartialEq)]
@@ -243,9 +287,26 @@ impl Still {
         if self.going.is_some() || self.alarm.moves() {
             return Some(Duration::from_millis(14));
         }
-        let left = self.until_rest()?;
+        let Some(left) = self.until_rest() else { return self.pours() };
         let to = if left.is_zero() { self.how.rest.map_or(1.0, |r| r.1) } else { 1.0 };
-        if self.rest.level != to { Some(Duration::from_millis(20)) } else { (!left.is_zero()).then_some(left) }
+        if self.rest.level != to {
+            return Some(Duration::from_millis(20));
+        }
+        [self.pours(), (!left.is_zero()).then_some(left)].into_iter().flatten().min()
+    }
+
+    /// While the dials hold something that moves: how long until its next picture.
+    fn pours(&self) -> Option<Duration> {
+        let p = self.strip.as_ref().filter(|_| self.how.slosh && self.rest.level > SEEN && self.alarm.on.is_none())?;
+        (p.tanks.iter().any(Option::is_some) && liquid::holds(self.fonts.design)).then(|| self.tanks.due(&p.tanks))
+    }
+
+    /// Fills the dials of finished pictures.
+    fn pour(&self, parts: &mut Parts, split: bool, scale: f32, rise: f32, still: bool) {
+        let Some(p) = &self.panel else { return };
+        let levels = if still { p.tanks.map(|t| t.map_or(0.0, |t| f32::from(t.1) / 100.0)).map(|v| (v, v)) } else { self.tanks.levels.each_ref().map(Level::now) };
+        let calm = Wave::default();
+        liquid::fill(parts, (self.fonts.design, self.fonts.detail, split), &p.tanks, levels, if still { &calm } else { &self.tanks.wave }, scale, rise, self.how.finish == Finish::Bare);
     }
 
     /// The time left until it thins out, nothing once it does; `None` while it must not.
@@ -292,7 +353,12 @@ impl Still {
         if let Some(scale) = self.how.headset.filter(|_| told || anew || thin != self.rest.thin) {
             self.rest.thin = thin;
             let left = if thin { self.how.rest.map_or(1.0, |r| r.1) } else { 1.0 };
-            headset.strip(self.panel.as_ref().map(|p| thinner(draw::strip(&self.fonts, &in_headset(p), scale), left)), draw::WIDTH * scale);
+            let strip = self.panel.as_ref().map(|p| {
+                let mut parts = [Some(draw::strip(&self.fonts, &in_headset(p), scale)), None, None, None];
+                self.pour(&mut parts, false, scale, 0.0, true);
+                thinner(parts[0].take().unwrap_or_default(), left)
+            });
+            headset.strip(strip, draw::WIDTH * scale);
         }
         // What comes up above the HUD, and its pulse, is a window of its own.
         let strip = self.panel.as_ref().map(|p| Panel { pops: Vec::new(), steps: None, bars: Vec::new(), beat: true, ..p.clone() });
@@ -328,6 +394,7 @@ impl Still {
             }
             if let Some(pic) = &new[draw::MIDDLE] {
                 self.lift.0 = draw::motion::lift(pic, self.how.scale);
+                overlay::clear(draw::motion::clear(pic, self.how.scale));
                 self.lift();
             }
             (self.shown, self.strip) = (new, strip);
@@ -341,7 +408,7 @@ impl Still {
                     });
                 }
             }
-        } else if self.going.is_none() && !breathed && !moved && !self.alarm.moves() {
+        } else if self.going.is_none() && !breathed && !moved && !self.alarm.moves() && self.pours().is_none() {
             return;
         }
         if self.alarm.low() != self.lift.1 {
@@ -349,13 +416,21 @@ impl Still {
             self.lift();
         }
         let whole = stand(self.fonts.design, self.how.split) == Stand::Whole;
-        let now = match &self.going {
+        let mut now = match &self.going {
             Some(g) if g.since.elapsed().as_secs_f32() < g.way.lasts() => self.between(g),
             _ => {
                 self.going = None;
                 self.shown.clone()
             }
         };
+        if let Some(tanks) = self.panel.as_ref().map(|p| p.tanks).filter(|t| t.iter().any(Option::is_some)) {
+            self.tanks.step(&tanks, self.how.slosh);
+            // A setup menu is a list, whatever the design.
+            if self.panel.as_ref().is_some_and(draw::fits) {
+                let rise = if whole && self.how.curve > 0.0 { self.how.curve * 60.0 * self.how.scale } else { 0.0 };
+                self.pour(&mut now, !whole, self.how.scale, rise, false);
+            }
+        }
         let fades = self.alarm.on.is_some() || self.alarm.off.is_some();
         publish(windows, now, self.rest.level, fades.then_some(&self.alarm), whole);
     }

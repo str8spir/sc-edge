@@ -1,4 +1,5 @@
-//! Runs a recorded session through the situation logic: `replay <session folder>`.
+//! Runs a recorded session through the situation logic: `replay <session folder>`; with `ground` after it only what is
+//! made of the ground: landings, their scores, and calls to pull up.
 use prost::Message;
 use sc_edge::engine::Engine;
 use sc_edge::gamelog::{Hand, Held};
@@ -16,6 +17,9 @@ fn main() {
     let mut log = log.lines().filter_map(|l| l.split_once('\t')).filter_map(|(t, line)| Some((t.parse::<f64>().ok()?, line))).peekable();
     let (mut hand, mut held) = (Hand::default(), Held::empty());
     let (mut engine, mut seat, mut at, mut before) = (Engine::default(), context::Seat::default(), 0, Context::Safe);
+    let ground = std::env::args().nth(2).is_some_and(|a| a == "ground");
+    let (mut score, mut calls, mut near, mut flown, mut ticks) = (sc_edge::landing::Score::default(), None::<f64>, false, 0.0, 0);
+    let (mut last, mut touched) = (0.0, false);
     let (mut told, mut reloads) = (String::new(), 0);
     while at + 12 <= frames.len() {
         let t = f64::from_le_bytes(frames[at..at + 8].try_into().unwrap());
@@ -33,6 +37,35 @@ fn main() {
         let mut s = snapshot::read(&f);
         seat.fix(&mut s);
         let step = engine.step(t, Some(&s), &held, [0, 0]);
+        if ground {
+            if let Some(v) = &s.ship {
+                flown += if v.landed || t - last > 1.0 { 0.0 } else { t - last };
+                ticks += usize::from(engine.landing_tick);
+                if engine.pull_up.is_some() != calls.is_some() {
+                    match calls.take() {
+                        Some(since) => println!("{}  quiet again after {:.1} s", clock(t), t - since),
+                        None => {
+                            println!("{}  PULL UP {:.1} s: {:?} m, sinking {:.1}, speed {:.0}, gear {:?}, {}", clock(t), engine.pull_up.unwrap(), v.height, v.fall, v.speed, v.gear, v.class);
+                            calls = Some(t);
+                        }
+                    }
+                }
+                if engine.approach.is_some() != near {
+                    near = !near;
+                    println!("{}  {} {:?} m, {ticks} ticks", clock(t), if near { "landing from" } else { "landing over at" }, v.height);
+                    ticks = 0;
+                }
+            }
+            let touch = score.step(t, s.ship.as_ref());
+            if touch.is_some() != touched {
+                touched = !touched;
+                if let Some(d) = touch {
+                    println!("{}  down: {:.1} m/s, {}", clock(t), d.sink, d.stars().1);
+                }
+            }
+            last = t;
+            continue;
+        }
         let p = context::place(step.layer, Some(&s), held.kind, held.bag != 0, before);
         before = p.context;
         let now = format!("{:7} {}", p.context.tag(), p.tags.join(" "));
@@ -40,5 +73,8 @@ fn main() {
             println!("{}  {now:20} seat={} r2point={:?}", clock(t), s.seat.rsplit_once('_').map_or("", |x| x.0), step.r2_point);
             told = now;
         }
+    }
+    if ground {
+        println!("{:.0} minutes in the air", flown / 60.0);
     }
 }

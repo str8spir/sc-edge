@@ -73,11 +73,70 @@ fn one_held_press_sends_one_command_that_fits() {
     let steps = say(&mut voice, &mut ears, &tone(), "ship");
     let sent: Vec<_> = steps.iter().filter_map(|s| s.command.as_ref()).collect();
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].id, "gear");
+    assert_eq!((sent[0].0.id.as_str(), sent[0].1), ("gear", commands::Want::Change));
     assert!(ears.phrases.contains(&"lights".to_string()));
     assert!(!ears.phrases.contains(&"helmet".to_string()), "not a ship command");
     assert!(ears.heard > 15_000, "a second of 16 kHz sound");
     assert!(steps[0].listen && !steps.last().unwrap().listen);
+}
+
+#[test]
+fn a_switch_is_put_the_way_you_say_and_not_turned_round() {
+    use commands::Want;
+    use sc_edge::map::{self, Act, Mapper};
+    let (mut voice, mut ears) = (Voice::new(table()), Fake { answer: Some(("shields off".into(), 0.95)), ..Default::default() });
+    let steps = say(&mut voice, &mut ears, &tone(), "ship");
+    let (c, want) = steps.iter().find_map(|s| s.command.clone()).unwrap();
+    assert_eq!((c.id.as_str(), want), ("shields", Want::Off));
+    assert!(ears.phrases.contains(&"gear down".to_string()));
+    let cmd = &c.way(want).unwrap().cmd;
+    let mut m = Mapper::new(map::read(map::OWN).unwrap());
+    let place = map::Place { context: map::Context::Ship, tags: vec!["flying"], ..Default::default() };
+    let mut keys = |m: &mut Mapper, t: f64| m.step(t, &sc_edge::pad::Input::default(), place.clone()).keys.len();
+    keys(&mut m, 0.0);
+    // Off already: nothing at all.
+    assert!(!m.say_way(0.1, (&c.act, &c.game), cmd, Some(false), false));
+    assert_eq!((keys(&mut m, 0.11), m.orders.len()), (0, 0));
+    // The game does not take it by name: its key, a switch, as it stands the other way.
+    assert!(m.say_way(0.2, (&c.act, &c.game), cmd, Some(true), false));
+    assert_eq!((keys(&mut m, 0.21), m.orders.len()), (1, 0));
+    keys(&mut m, 2.0);
+    // By name, with the key as a way out only while it is known how the switch stands.
+    m.direct.insert(cmd.clone());
+    assert!(m.say_way(2.1, (&c.act, &c.game), cmd, Some(true), false) && m.say_way(2.1, (&c.act, &c.game), cmd, None, false));
+    assert_eq!(keys(&mut m, 2.11), 0);
+    assert!(m.orders[0].0 == "v_power_set_shields_off" && matches!(m.orders[0].1, Act::Keys(_)) && m.orders[1].1 == Act::Nothing);
+}
+
+#[test]
+fn a_breath_at_the_end_is_no_word() {
+    let heard = |words: &str| {
+        let (mut voice, mut ears) = (Voice::new(table()), Fake { answer: Some((words.into(), 0.95)), ..Default::default() });
+        say(&mut voice, &mut ears, &tone(), "ship").iter().find_map(|s| s.command.clone()).map(|c| c.0.id)
+    };
+    assert_eq!(heard("reject on").as_deref(), Some("decline"));
+    assert_eq!(heard("shields two"), None, "on or off?");
+    assert_eq!(heard("[unk] accept"), None);
+}
+
+#[test]
+fn no_two_commands_of_a_place_share_a_phrase_and_every_name_is_asked_for() {
+    let all = table();
+    for place in ["foot", "eva", "ship", "car", "seated", "turret", "vr"] {
+        let mut said: Vec<&String> = all.iter().filter(|c| c.places.iter().any(|p| p == place)).flat_map(|c| c.phrases()).collect();
+        let n = said.len();
+        said.sort();
+        said.dedup();
+        assert_eq!(said.len(), n, "{place}");
+    }
+    let known: Vec<&str> = sc_edge::direct::SPOKEN.iter().map(|c| c.0).collect();
+    for c in &all {
+        for cmd in [&c.on, &c.off].into_iter().flatten().map(|w| &w.cmd).chain(Some(&c.cmd).filter(|c| !c.is_empty())) {
+            assert!(known.contains(&cmd.as_str()), "{cmd} is never looked for in the game");
+        }
+    }
+    let base: Vec<&str> = sc_edge::direct::COMMANDS.iter().map(|c| c.0).collect();
+    assert!(sc_edge::direct::SPOKEN.iter().all(|c| c.1.is_empty() || base.contains(&c.1)));
 }
 
 #[test]
@@ -120,7 +179,7 @@ fn garbled_frames_are_silent_and_told() {
 #[test]
 fn every_command_is_a_key_the_app_knows() {
     let mut mapper = Mapper::new(Vec::new());
-    for c in table() {
+    for c in table().iter().filter(|c| !c.nameless()) {
         let (_, keys) = c.act.split_once(':').unwrap();
         assert!(keys.split('+').all(|k| map::key(k).is_some()), "{}", c.id);
         mapper.say(0.0, &c.act, &c.game);
@@ -150,7 +209,7 @@ fn the_real_recogniser() {
         pcm.extend([0; 9600]);
         let mut voice = Voice::new(all.clone());
         let steps = say(&mut voice, &mut ears, &frames(&pcm), place);
-        let sent: Vec<&str> = steps.iter().filter_map(|s| s.command.as_ref().map(|c| c.t.as_str())).collect();
+        let sent: Vec<&str> = steps.iter().filter_map(|s| s.command.as_ref().map(|c| c.0.t.as_str())).collect();
         let lines: Vec<&String> = steps.iter().flat_map(|s| &s.say).collect();
         println!("{place:5} said \"{phrase}\" -> sent {sent:?} {lines:?}");
     }

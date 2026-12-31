@@ -6,7 +6,7 @@ use sc_edge::ship::category;
 use sc_edge::snapshot::{Place, Quantum, Role, Ship, Snapshot};
 use sc_edge::tables::SHIPS;
 
-const CRUISE: Work = Work { running: true, landed: false, speed: 100.0, boost: 0.0, g: 1.0 };
+const CRUISE: Work = Work { running: true, landed: false, speed: 100.0, boost: 0.0, g: 1.0, cruise: 1.0 };
 
 /// `secs` at 100 turns a second, with what the ship does at each moment.
 fn play(class: &str, own: Own, secs: f64, work: impl Fn(f64) -> Work) -> Vec<[f32; 2]> {
@@ -75,11 +75,14 @@ fn it_works_up_with_effort_and_never_shouts() {
 
 #[test]
 fn it_starts_steps_back_and_stops() {
-    let out = play("AEGS_Avenger_Titan", Own::default(), 40.0, |t| Work { running: (1.0..35.0).contains(&t), ..CRUISE });
+    let out = play("AEGS_Avenger_Titan", Own::default(), 40.0, |t| Work { running: (1.0..35.0).contains(&t), cruise: 0.15, ..CRUISE });
     assert_eq!(top(&out[..90]), 0.0, "engines off");
-    assert!(top(&out[110..160]) < 0.7 * top(&out[400..800]), "it catches slowly");
-    assert!(mean(&out[2200..3400]) < 0.6 * mean(&out[400..1400]), "a whisper after plain cruising");
+    assert!(top(&out[110..160]) < 0.7 * top(&out[250..400]), "it catches slowly");
+    assert!(mean(&out[900..3400]) < 0.3 * mean(&out[250..400]), "almost still at a steady speed");
     assert_eq!(top(&out[3600..]), 0.0, "off again");
+    // Slowing down brings it back.
+    let brake = play("AEGS_Avenger_Titan", Own::default(), 20.0, |t| Work { speed: if t < 12.0 { 100.0 } else { 100.0 - 5.0 * ((t - 12.0) * 4.0).floor() as f32 / 4.0 }, cruise: 0.15, ..CRUISE });
+    assert!(mean(&brake[1600..2000]) > 2.0 * mean(&brake[900..1200]), "{} {}", mean(&brake[1600..2000]), mean(&brake[900..1200]));
     // Your own changes.
     let half = play("AEGS_Avenger_Titan", Own { strength: 0.5, ..Own::default() }, 8.0, |_| CRUISE);
     let full = play("AEGS_Avenger_Titan", Own::default(), 8.0, |_| CRUISE);

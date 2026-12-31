@@ -130,11 +130,15 @@ pub struct Work {
     /// 0 to 1.
     pub boost: f32,
     pub g: f32,
+    /// How much is left of it at a steady speed, 0 to 1.
+    pub cruise: f32,
 }
 
-/// Seconds of nothing but cruising before it steps back, and how far.
-const CALM: f64 = 15.0;
-const WHISPER: f32 = 0.45;
+/// Seconds at about one speed before it steps back, and how long the step takes.
+const CALM: f64 = 3.0;
+const FADE: f64 = 2.0;
+/// So much speed gained or lost, in metres a second, and it is no longer cruising.
+const CHANGE: f32 = 8.0;
 
 #[derive(Default)]
 pub struct Hum {
@@ -151,16 +155,24 @@ pub struct Hum {
     speed: (f32, f64),
     push: f32,
     calm: f64,
+    /// The speed the calm was counted from.
+    held: f32,
+    quiet: f32,
 }
 
 impl Hum {
+    /// What cruising has left of the feel, 0 to 1: for other sounds of flight that go on and on.
+    pub fn quiet_or_full(&self) -> f32 {
+        if self.last.is_some() { self.quiet } else { 1.0 }
+    }
+
     /// The two motors now, 0 to 1. Call on every turn of the loop.
     pub fn step(&mut self, t: f64, e: Engine, own: Own, w: Work) -> [f32; 2] {
         let dt = self.last.map_or(0.0, |l| t - l);
         self.last = Some(t);
         if !(0.0..0.5).contains(&dt) {
             // Another ship, or a while away: from the start.
-            *self = Hum { last: Some(t), speed: (w.speed, t), seed: self.seed, beat: 1.0, ..Hum::default() };
+            *self = Hum { last: Some(t), speed: (w.speed, t), seed: self.seed, beat: 1.0, held: w.speed, quiet: 1.0, ..Hum::default() };
             return [0.0; 2];
         }
         let dt32 = dt as f32;
@@ -175,7 +187,14 @@ impl Hum {
         let near = |now: f32, to: f32, secs: f32| now + (to - now) * (dt32 / secs).min(1.0);
         self.effort = near(self.effort, to, if to > self.effort { 0.25 } else { 0.9 });
         self.awake = (self.awake + if w.running { dt32 / 1.8 } else { -dt32 / 0.8 }).clamp(0.0, 1.0);
-        self.calm = if working > 0.12 { 0.0 } else { self.calm + dt };
+        if working > 0.12 || (w.speed - self.held).abs() > CHANGE {
+            (self.calm, self.held) = (0.0, w.speed);
+        } else {
+            self.calm += dt;
+        }
+        // Back at once, away slowly.
+        let calm = 1.0 - (1.0 - w.cruise) * ((self.calm - CALM) / FADE).clamp(0.0, 1.0) as f32;
+        self.quiet = if calm > self.quiet { near(self.quiet, calm, 0.2) } else { calm };
         if self.awake <= 0.0 {
             return [0.0; 2];
         }
@@ -191,7 +210,7 @@ impl Hum {
             // Rougher while it catches.
             self.beat = if voice != Voice::Rough { 1.0 } else if dice < if self.awake < 1.0 { 0.4 } else { 0.1 } { 0.1 } else { 0.55 + 0.65 * dice };
         }
-        let quiet = 1.0 - (1.0 - WHISPER) * ((self.calm - CALM) / 3.0).clamp(0.0, 1.0) as f32;
+        let quiet = self.quiet;
         let level = |n: usize| (e.idle[n] * if w.landed { 0.75 } else { 1.0 } + (e.full[n] - e.idle[n]) * self.effort) * quiet * self.awake * own.strength;
         let wave = |p: f32| 0.5 - 0.5 * (p * std::f32::consts::TAU).cos();
         // A bump at `at`, `wide` of a beat across.

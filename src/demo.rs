@@ -34,6 +34,7 @@ pub enum Action {
     Refuel,
     ZeroG,
     Landing,
+    PullUp,
     Breath,
     Sprint,
 }
@@ -116,6 +117,7 @@ pub const SCENES: &[Scene] = &[
     scene(ACT, "Out of breath: heartbeat", Kind::Action(Action::Sprint)),
     scene(ACT, "Little oxygen: breath", Kind::Action(Action::Breath)),
     scene(ACT, "Landing: ticks", Kind::Action(Action::Landing)),
+    scene(ACT, "Pull up: a dive", Kind::Action(Action::PullUp)),
     scene(ACT, "Missile coming", Kind::Action(Action::Missile)),
     scene(ACT, "Quantum jump", Kind::Action(Action::Quantum)),
     scene(ACT, "Mining laser: hold R2", Kind::Action(Action::Mining)),
@@ -266,7 +268,15 @@ pub fn at(scene: &Scene, t: f64) -> (Snapshot, Held) {
                 Action::Landing => {
                     let height = (70.0 - 10.0 * p as f32).max(0.0);
                     (ship.gear, ship.landed, ship.speed) = (Some(Gear::Deployed as i32), height <= 0.0, 10.0);
-                    (ship.height, ship.fall) = (Some(3.6 + height), if height > 0.0 { 10.0 } else { 0.0 });
+                    // The radar reads nearly nothing as the feet touch, and more once she stands.
+                    (ship.height, ship.fall) = (Some(if height > 0.0 { 0.3 + height } else { 3.6 }), if height > 0.0 { 10.0 } else { 0.0 });
+                }
+                // Down at 40 metres a second from 300, out of it before the ground.
+                Action::PullUp => {
+                    let p = p as f32;
+                    let (height, fall) = if p < 5.0 { (300.0 - 40.0 * p, 40.0) } else { (100.0, 0.0) };
+                    (ship.gear, ship.landed, ship.speed) = (Some(Gear::Retracted as i32), false, 120.0);
+                    (ship.height, ship.fall) = (Some(height), fall);
                 }
                 Action::Missile => ship.missile = (1.0..7.0).contains(&p),
                 Action::Quantum => {
@@ -340,6 +350,6 @@ mod tests {
         assert_eq!(press(&mut w, "down"), "Hand guns 1/15");
         assert_eq!(press(&mut w, "up"), "Ship guns 1/17");
         assert_eq!(press(&mut w, "up"), "Ships 1/13");
-        assert_eq!(press(&mut w, "left"), "Actions 15/15");
+        assert_eq!(press(&mut w, "left"), "Actions 16/16");
     }
 }

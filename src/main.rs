@@ -19,7 +19,9 @@ use sc_edge::look::{self, Look};
 use sc_edge::home::Home;
 use sc_edge::journal::Journal as Notes;
 use sc_edge::settings::Settings;
-use sc_edge::{desk, fetch, home, panel, tray};
+use sc_edge::beep::{Do, Note};
+use sc_edge::voice::commands::Want;
+use sc_edge::{desk, fetch, home, live, panel, tray};
 use sc_edge::{buttons, config, context, demo, hud, overlay, rebinds, snapshot, testing};
 use sc_telemetry_client::{stream, ConnectionStatus, Passphrase};
 
@@ -274,6 +276,14 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         overlay::start(overlay::ALERT, "alerts", alert_box.clone());
         overlay::start(overlay::KEYBOARD, "keyboard", keys_box.clone());
     }
+    // What your craft is doing: shields and tanks, the height, the call to pull up.
+    let live_boxes: [Shown; 3] = Default::default();
+    if c.display != "off" {
+        for (slot, shown) in [overlay::CRAFT, overlay::HEIGHT, overlay::CALL].into_iter().zip(&live_boxes) {
+            overlay::start(slot, overlay::NAMES[slot], shown.clone());
+        }
+        sc_edge::sway::start(base_scale, overlay::lean);
+    }
     let chat_key = config::virtual_keys(&c.chat_key).unwrap_or_default();
     let (mut chat_hidden, mut chat_key_was, mut told_chat) = (false, false, None::<(u32, u64, bool, bool)>);
     let mut keyboard = sc_edge::osk::Keyboard::default();
@@ -286,6 +296,10 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
     let headset = Headset::default();
     let screen = sc_edge::screen::Screen::start(fonts.clone(), windows, headset.clone());
     let mut told_how = None;
+    let boxes_live = live::Live::start(live::How { look: draw::live::Look { fonts: fonts.clone(), accent: [255; 3], finish: Default::default(), scale: window_scale }, rest: None, moves: true, headset: None }, live_boxes, headset.clone());
+    let (mut told_live_how, mut told_craft) = (None, live::Now::default());
+    let mut watch = live::Watch::default();
+    let mut live_set = (u64::MAX, LiveSet::default());
     // Its settings, read again only when one was changed.
     let mut hud_set = (u64::MAX, [true; 4], draw::change::Change::default(), draw::change::Finish::default(), 0.0f32, None, true);
     let mut vr_link = Link::new(&settings, &c);
@@ -347,6 +361,8 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         b.names(names.0.clone());
     }
     let mut mic_on = false;
+    // How the switches stood a moment ago, for a command that is to put one on or off.
+    let mut stood = None::<hud::Facts>;
     let mut clips = sc_edge::clips::Clips::new(sc_edge::clips::folder(&settings));
     let (mut clip_keys, mut clip_was) = ([Vec::new(), Vec::new()], (0, map::Out::default()));
     let mut helper = {
@@ -376,13 +392,14 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
     engine.ping = c.ping.iter().fold(0, |a, n| a | buttons::bit(n));
     // Plays what the settings window tries out, so that your buttons and the HUD stay with the game.
     let (mut bench, mut benched) = (Engine::default(), false);
+    let mut looked_at = 0u32;
     let mut notices = sc_edge::notices::Notices::default();
     let (mut told_step, mut told_ground) = (None, false);
     let mut told_moment = (None::<u32>, false, Vec::new());
     let (mut routine, mut contract, mut copilot) = (sc_edge::routine::Routine::default(), sc_edge::contract::Line::default(), sc_edge::copilot::Copilot::default());
     let mut try_voice = false;
     #[cfg(windows)]
-    let talker = sc_edge::voice::speaker::Talker::start();
+    let (talker, beeper) = (sc_edge::voice::speaker::Talker::start(), sc_edge::voice::speaker::Beeper::start());
     // Reads answers aloud, once its files are there.
     #[cfg(windows)]
     let voice_of = || {
@@ -485,6 +502,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
                 "layout-reset" => overlay::reset(),
                 "popups-try" => try_popups = Some(Instant::now()),
                 "moments-try" => try_moments = Some(Instant::now()),
+                "live-try" => watch.try_it(start.elapsed().as_secs_f64()),
                 _ => {}
             }
         }
@@ -597,6 +615,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
                     Err(e) => notes.say(&format!("Not taken up: {e}")),
                 }
                 window_scale = base_scale * fonts.look.scale();
+                looked_at += 1;
                 (told_panel, told_chat, told_card, told_popups) = (None, None, None, None);
                 told_boxes = (None, None, !editing);
             }
@@ -1115,14 +1134,14 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             let mouth = mouth.as_mut().map(|m| m as &mut dyn sc_edge::voice::Mouth);
             #[cfg(not(windows))]
             let mouth: Option<&mut dyn sc_edge::voice::Mouth> = None;
-            let place = mapper.place();
+            let (place, by_name) = (mapper.place(), &mapper.direct);
             voice.step(
                 t,
                 &voice_options,
                 mapper.holding("player_input_optical_tracking/foip_pushtotalk_proximity"),
                 mapper.listening(),
                 &frames,
-                |c| place.is(&c.places),
+                |c| place.is(&c.places) && (!c.nameless() || by_name.contains(&c.cmd)),
                 ears.as_mut().map(|e| e as &mut dyn sc_edge::voice::Ears),
                 mouth,
             )
@@ -1179,8 +1198,17 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             }
         }
         // Its key goes out from the next turn on.
-        if let Some(c) = &spoken.command {
-            mapper.say(pressed_at, &c.act, &c.game);
+        if let Some((c, want)) = &spoken.command {
+            let is = stood.as_ref().and_then(|f| hud::switched(&c.id, f));
+            match c.way(*want) {
+                Some(way) => {
+                    if !mapper.say_way(pressed_at, (&c.act, &c.game), &way.cmd, is, *want == Want::On) {
+                        notes.say(&format!("Voice: {} is that way already.", c.t));
+                    }
+                }
+                None if c.nameless() => mapper.orders.push((c.cmd.clone(), map::Act::Nothing)),
+                None => mapper.say(pressed_at, &c.act, &c.game),
+            }
         }
         // The AI helper: its pad button, its keys for typing, and what the settings window asks of it.
         let helped = {
@@ -1198,8 +1226,10 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         if helped.answered {
             engine.tick(t);
         }
+        // You are speaking: to the app, the AI helper, a text box or in a note.
+        let talking = helped.listen || spoken.listen || heard.listen || test.as_ref().is_some_and(|test| test.recording());
         if let Some(p) = &mut pad {
-            p.listen(helped.listen || spoken.listen || heard.listen || test.as_ref().is_some_and(|test| test.recording()));
+            p.listen(talking);
         }
         sent_out.keys.extend(typed_keys);
         if t < leave_chat {
@@ -1338,6 +1368,31 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         if overlay::unseen(clips.filming() && !settings.flag("clips.hud")) {
             notes.say("Clips: Windows does not let the HUD be left out of the picture.");
         }
+        if live_set.0 != settings.revision() {
+            live_set = (settings.revision(), LiveSet::read(&settings));
+            sc_edge::sway::weight(live_set.1.weight);
+        }
+        let set = &live_set.1;
+        let holds = set.liquid && draw::liquid::holds(fonts.design);
+        // The craft you steer, seen while neither mobiGlas nor the map is in front of it.
+        let steers = matches!(mapper.place().context, map::Context::Ship | map::Context::Car);
+        let (mut craft_now, sounds) = watch.step(t, live::Seen {
+            ship: ship.filter(|_| steers || at_controls),
+            in_view: steers,
+            sticks: input.sticks,
+            approach: engine.approach,
+            pull: engine.pull_up.filter(|_| at_controls),
+            tick: engine.landing_tick,
+            tanks: holds && fonts.detail != draw::Detail::Quiet,
+        }, &set.wishes);
+        if hidden && !watch.tries() {
+            craft_now = live::Now::default();
+        }
+        if editing {
+            craft_now = live::sample(&set.wishes, false);
+        }
+        // The middle of the compact design would say in words what stands above it in a picture.
+        let twice = craft_now.craft.is_some() && !craft_now.hurt_only && !editing && fonts.design == draw::Design::Compact;
         let facts = hud::Facts {
             torch: mapper.torch,
             laser: mapper.laser,
@@ -1373,8 +1428,9 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             drugged: snap.as_ref().is_some_and(|s| s.drugs >= 2),
             lamp: ship.and_then(|s| s.lamp),
             wall: engine.wall,
-            gauges: snap.as_ref().filter(|_| gauged).map_or_else(Vec::new, |s| hud::gauges(s, step.layer.on_foot())),
-            faces: ship.filter(|_| gauged && !step.layer.on_foot()).map_or_else(Vec::new, hud::faces),
+            tanks: snap.as_ref().filter(|_| holds).map_or([None; 2], |s| hud::tanks(s, step.layer.on_foot())),
+            gauges: snap.as_ref().filter(|_| gauged && !twice).map_or_else(Vec::new, |s| hud::gauges(s, step.layer.on_foot())),
+            faces: ship.filter(|_| gauged && !twice && !step.layer.on_foot()).map_or_else(Vec::new, hud::faces),
             options: if mapper.menu.is_some() {
                 let much = |key: &str| format!("{}%", settings.number(&format!("haptics.{key}")));
                 let on = |v: bool| if v { "on" } else { "off" }.to_owned();
@@ -1384,7 +1440,8 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             } else {
                 Vec::new()
             },
-            ground: approach.map(|a| a.line()),
+            // The box with the height says the same, and better.
+            ground: approach.filter(|_| set.wishes.height.is_none()).map(|a| a.line()),
             gear_up: if approach.is_some_and(|a| a.gear_up && a.height < 100.0) { key("gear") } else { 0 },
             contract: contract_line.filter(|_| settings.flag("hud.contract")),
             steps: list.as_ref().map(|l| hud::Steps::of(l, &mapper)),
@@ -1418,8 +1475,23 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             }
         }
         hud::mark(&mut panel, &facts);
-        // The co-pilot, but not into an open microphone.
+        // The co-pilot and the ground's sounds, but not into an open microphone.
         let output = settings.text("voice.pilot");
+        let mut urgent = None;
+        match sounds.filter(|_| !mic_on) {
+            Some(Do::Say(say)) => urgent = Some(say),
+            // Of a low tank the co-pilot speaks.
+            Some(Do::Play(note)) if note != Note::Low || output == "off" => {
+                let words = |loud| sc_edge::beep::sound(note, loud);
+                let on_pad = set.beeps.1 && pad.as_mut().is_some_and(|p| p.beep(&words(1.0), set.loud));
+                #[cfg(windows)]
+                if set.beeps.0 || set.beeps.1 && !on_pad {
+                    beeper.play(words(set.loud));
+                }
+                let _ = on_pad;
+            }
+            _ => {}
+        }
         if !mic_on && (output != "off" || try_voice) {
             use sc_edge::copilot::{self, Known, Say};
             use sc_edge::contract::News;
@@ -1433,7 +1505,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
                 all_set: list.as_ref().is_some_and(|l| l.title == "Take-off" && l.next().is_none()),
             };
             let line = copilot.step(t, snap.as_ref(), known, settings.flag("voice.pilot_heights"), |say| copilot::long(&voice, say));
-            if let Some(say) = if std::mem::take(&mut try_voice) { Some(Say::Hello) } else { line } {
+            if let Some(say) = if std::mem::take(&mut try_voice) { Some(Say::Hello) } else { urgent.filter(|_| output != "off").or(line) } {
                 let loud = settings.number("voice.pilot_volume") as f32 / 100.0;
                 let words = copilot::sound(&voice, say, if output == "controller" { 1.0 } else { loud });
                 let on_pad = output == "controller" && pad.as_mut().is_some_and(|p| p.speak(&words, loud));
@@ -1463,7 +1535,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         }
         if let Some(a) = &aloud {
             use sc_edge::voice::aloud::{How, VOICES};
-            if mic_on || hear_it {
+            if talking || hear_it {
                 a.stop();
             }
             for text in &answers {
@@ -1564,10 +1636,10 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             if hidden || when == "off" {
                 return None;
             }
-            let place = mapper.place();
+            let (place, by_name) = (mapper.place(), &mapper.direct);
             let (list, ready, verdict) = match voice.list(t) {
                 Some((list, verdict)) => (list.to_vec(), true, verdict),
-                None if when == "mute-held" && voice_options.commands && mapper.sheet == map::Sheet::Comms => (voice.offered(&voice_options, |c| place.is(&c.places)), false, None),
+                None if when == "mute-held" && voice_options.commands && mapper.sheet == map::Sheet::Comms => (voice.offered(&voice_options, |c| place.is(&c.places) && (!c.nameless() || by_name.contains(&c.cmd))), false, None),
                 None => return None,
             };
             let on = list.iter().map(|c| hud::switched(&c.id, &facts)).collect();
@@ -1617,6 +1689,16 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             hud_set = (settings.revision(), ["hud.part_middle", "hud.part_left", "hud.part_right", "hud.part_more"].map(|n| settings.flag(n)), draw::change::Change::named(&settings.text("hud.change")), draw::change::Finish::named(&settings.text("hud.finish")), settings.number("hud.curve") as f32 / 100.0, Some((settings.number("hud.rest") as f32, settings.number("hud.rest_left") as f32 / 100.0)).filter(|r| r.0 > 0.0), settings.flag("hud.boot"));
         }
         let (_, parts, change, finish, curve, rest, boot) = hud_set;
+        // The boxes that move with the craft. What is drawn there is told anew only when it looks otherwise.
+        let how_now = (fonts.design, fonts.maker, accent, finish, window_scale.to_bits(), rest, set.sloshes, headset.wanted().then_some(vr_scale.to_bits()), looked_at);
+        if told_live_how != Some(how_now) {
+            told_live_how = Some(how_now);
+            boxes_live.how(live::How { look: draw::live::Look { fonts: fonts.clone(), accent, finish, scale: window_scale }, rest, moves: set.sloshes, headset: headset.wanted().then_some(vr_scale) });
+        }
+        if craft_now != told_craft {
+            boxes_live.show(craft_now.clone());
+            told_craft = craft_now;
+        }
         let how = sc_edge::screen::How {
             scale: window_scale,
             span: across,
@@ -1629,6 +1711,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             headset: headset.wanted().then_some(vr_scale),
             rest,
             boot,
+            slosh: set.sloshes,
         };
         if told_how.as_ref() != Some(&how) {
             screen.how(how.clone());
@@ -1639,6 +1722,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             last_look = panel.clone().or(last_look);
             told_panel = panel;
         }
+        stood = Some(facts);
     }
     if let Some(p) = &mut pad {
         let _ = p.write(None);
@@ -1725,7 +1809,7 @@ fn take_up(c: &mut config::Config, s: &Settings) {
 fn strengths(c: &config::Config, s: &Settings) -> Strengths {
     let percent = |p: u32| p.min(400) as f32 / 100.0;
     let m = percent(c.master);
-    Strengths { triggers: percent(c.triggers) * m, rumble: percent(c.rumble) * m, light: percent(c.light), engine: percent(c.engine_hum), weapons: percent(c.weapons), hits: percent(c.hits), vehicle: percent(c.vehicle), alerts: percent(c.alerts), steps: percent(c.steps) * m, tractor: percent(c.tractor), landing: s.number("haptics.landing") as f32 / 100.0, body: s.number("haptics.body") as f32 / 100.0 }
+    Strengths { triggers: percent(c.triggers) * m, rumble: percent(c.rumble) * m, light: percent(c.light), engine: percent(c.engine_hum), weapons: percent(c.weapons), hits: percent(c.hits), vehicle: percent(c.vehicle), alerts: percent(c.alerts), steps: percent(c.steps) * m, tractor: percent(c.tractor), landing: s.number("haptics.landing") as f32 / 100.0, body: s.number("haptics.body") as f32 / 100.0, cruise: s.number("haptics.cruise") as f32 / 100.0, pullup: s.number("haptics.pullup") as f32 / 100.0 }
 }
 
 /// The weapons and ships you have had, so that the window can offer each its own profile.
@@ -2100,5 +2184,40 @@ fn closing() {
             break;
         }
         std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// What the settings say about the boxes that move with your craft and their sounds.
+#[derive(Default)]
+struct LiveSet {
+    wishes: live::Wishes,
+    /// From the computer, from the controller.
+    beeps: (bool, bool),
+    loud: f32,
+    liquid: bool,
+    sloshes: bool,
+    weight: u32,
+}
+
+impl LiveSet {
+    fn read(settings: &Settings) -> Self {
+        let (beep, liquid) = (settings.text("hud.beep"), settings.text("hud.liquid"));
+        LiveSet {
+            wishes: live::Wishes {
+                craft: match settings.text("hud.ship").as_str() {
+                    "always" => Some(true),
+                    "when-hit" => Some(false),
+                    _ => None,
+                },
+                height: settings.flag("hud.height").then(|| settings.number("hud.height_from") as f32),
+                pull_up: settings.flag("hud.pull_up"),
+            },
+            beeps: (matches!(beep.as_str(), "computer" | "both"), matches!(beep.as_str(), "controller" | "both")),
+            loud: settings.number("hud.beep_volume") as f32 / 100.0,
+            // The tanks are part of how your ship is.
+            liquid: liquid != "off" && settings.flag("hud.status"),
+            sloshes: liquid == "sloshing",
+            weight: settings.number("hud.weight") as u32,
+        }
     }
 }

@@ -24,12 +24,34 @@ const SIDE: f32 = 330.0;
 const HIGH_ALL: f32 = 2.0 * ARC + 10.0;
 /// The most on one side; the rest stands in a line above.
 const MOST: usize = 9;
+/// The two instruments stand so far from the middle, in one piece.
+const APART: f32 = 280.0;
 
 /// The order down the arc: as on the pad, seen from above and then from below.
 const ORDER: [[&str; 14]; 2] = [
     ["l2", "l1", "up", "left", "right", "down", "l3", "fn-left", "back-left", "create", "ls-up", "ls-down", "ls-left", "ls-right"],
     ["r2", "r1", "triangle", "square", "circle", "cross", "r3", "fn-right", "back-right", "options", "touchpad", "mute", "ps", "rs-up"],
 ];
+
+/// Where the instruments are that hold a tank: the part, from its left, up from its bottom, how large, and which
+/// half of it.
+pub(super) fn discs(core: bool, split: bool) -> Vec<(usize, f32, f32, f32, f32)> {
+    let (up, r) = (HIGH_ALL / 2.0, DISC - 1.0);
+    match (core, split) {
+        (true, _) => vec![(MIDDLE, WIDTH / 2.0, up, r, -1.0), (MIDDLE, WIDTH / 2.0, up, r, 1.0)],
+        (_, true) => vec![(LEFT, ARC + SIDE, up, r, 0.0), (RIGHT, DISC + 12.0, up, r, 0.0)],
+        _ => vec![(MIDDLE, WIDTH / 2.0 - APART, up, r, 0.0), (MIDDLE, WIDTH / 2.0 + APART, up, r, 0.0)],
+    }
+}
+
+/// What is in an instrument's tank, along its lower edge.
+fn tank(cv: &mut Canvas, fonts: &Fonts, (x, y): (f32, f32), t: &(&'static str, u8)) {
+    let c = if t.1 < 25 { liquid::hue(WHITE, f32::from(t.1) / 100.0) } else { WHITE };
+    let number = format!("{}%", t.1);
+    let all = width(&fonts.text, t.0, 10.5) + 4.0 + width(&fonts.bold, &number, 11.5);
+    let at = cv.text(&fonts.text, x - all / 2.0, y, t.0, 10.5, WHITE);
+    cv.text(&fonts.bold, at + 4.0, y, &number, 11.5, c);
+}
 
 struct Look {
     maker: Maker,
@@ -150,7 +172,9 @@ fn gauges(cv: &mut Canvas, fonts: &Fonts, p: &Panel, look: &Look, c: (f32, f32))
         [all] => vec![(-FRAC_PI_2, *all)],
         _ => Vec::new(),
     };
-    let rest: Vec<&(&str, u8)> = p.gauges.iter().filter(|g| faces.is_empty() || g.0 != "Shields").collect();
+    // What is in the tanks is not said twice.
+    let tank = |name: &str| p.tanks.iter().flatten().any(|t| t.0 == name);
+    let rest: Vec<&(&str, u8)> = p.gauges.iter().filter(|g| (faces.is_empty() || g.0 != "Shields") && !tank(g.0)).collect();
     let (outer, inner) = (GAUGE, (GAUGE.0 - 7.5, GAUGE.1 - 8.0));
     let ring = |cv: &mut Canvas, to: f32, span: f32, r: (f32, f32), v: u8| {
         let dim = (level(look, v), 60);
@@ -173,10 +197,15 @@ fn gauges(cv: &mut Canvas, fonts: &Fonts, p: &Panel, look: &Look, c: (f32, f32))
             let text = v.to_string();
             cv.text(&fonts.bold, x - width(&fonts.bold, &text, 11.5) / 2.0, y + 4.0, &text, 11.5, level(look, *v));
         } else {
-            let art = match *name { "Health" => "med", "Water" => "drop", "Food" => "food", "Oxygen" => "air", "Shields" => "shield", "Hull" => "hull", _ => "fuel" };
+            let art = match *name { "Health" => "med", "Water" => "drop", "Food" => "food", "Oxygen" => "air", "Shields" => "shield", "Hull" => "hull", "Quantum" => "quantum", _ => "fuel" };
             picture_at(fonts, cv, art, (x, y), 11.0, look.accent);
         }
     }
+}
+
+fn cv_sign(cv: &mut Canvas, fonts: &Fonts, name: &str, at: (f32, f32)) {
+    let art = match name { "Health" => "med", "Water" => "drop", "Oxygen" => "air", "Hull" => "hull", "Quantum" => "quantum", _ => "fuel" };
+    picture_at(fonts, cv, art, at, 11.0, WHITE);
 }
 
 /// While a button is down: its sign, what it does, and round it how far its hold is.
@@ -271,7 +300,7 @@ pub fn draw(fonts: &Fonts, p: &Panel, scale: f32, split: bool) -> Parts {
     let high = above + HIGH_ALL;
     let cy = above + HIGH_ALL / 2.0;
     let middle = WIDTH / 2.0;
-    let apart = if core { 0.0 } else if split { 700.0 } else { 280.0 };
+    let apart = if core { 0.0 } else if split { 700.0 } else { APART };
     let (l, r) = ((middle - apart, cy), (middle + apart, cy));
     let regions = [
         if core { [middle - SIDE - ARC, 0.0, 2.0 * (SIDE + ARC), high] } else { [middle - 380.0, 0.0, 760.0, above] },
@@ -293,17 +322,34 @@ pub fn draw(fonts: &Fonts, p: &Panel, scale: f32, split: bool) -> Parts {
             None => {
                 gauges(on, fonts, p, &look, l);
                 mode(on, fonts, &m, &look, l);
+                for (n, t) in p.tanks.iter().enumerate() {
+                    // Both are in this one: what each is, by its sign and its number.
+                    if let Some(t) = t {
+                        let x = l.0 + if n == 0 { -25.0 } else { 25.0 };
+                        let text = t.1.to_string();
+                        cv_sign(on, fonts, t.0, (x - 8.0, l.1 + 45.0));
+                        on.text(&fonts.bold, x + 1.0, l.1 + 49.0, &text, 11.5, WHITE);
+                    }
+                }
             }
         }
     } else {
         disc(cv.on(LEFT), &look, l);
         gauges(cv.on(LEFT), fonts, p, &look, l);
         mode(cv.on(LEFT), fonts, &m, &look, l);
+        if let Some(t) = &p.tanks[0] {
+            tank(cv.on(LEFT), fonts, (l.0, l.1 + 47.0), t);
+        }
         let on = cv.on(RIGHT);
         disc(on, &look, r);
         match down {
             Some(row) => pressed(on, fonts, p, r, row),
-            None => resting(on, fonts, &look, r, &sides[1]),
+            None => {
+                resting(on, fonts, &look, r, &sides[1]);
+                if let Some(t) = &p.tanks[1] {
+                    tank(on, fonts, (r.0, r.1 + 64.0), t);
+                }
+            }
         }
     }
     half(cv.on(if core { MIDDLE } else { LEFT }), fonts, p, &look, l, -1.0, &sides[0]);

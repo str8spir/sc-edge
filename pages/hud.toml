@@ -162,7 +162,7 @@ key = "landing"
 type = "toggle"
 label = "Height and sinking when you land"
 default = true
-help = "Below 150 metres. With the gear still up its button calls. The ticks in the grips are on the Haptics page."
+help = "Below 150 metres, as a line, where the altitude below is switched off. With the gear still up its button calls. The ticks in the grips are on the Haptics page."
 
 [[section.control]]
 key = "hits"
@@ -177,6 +177,86 @@ type = "toggle"
 label = "The contract you track"
 default = true
 help = "What is next, how far you are and how long is left: while you hold L1, and by itself when it changes or time runs short."
+
+[[section]]
+title = "Your ship, live"
+help = "Boxes of their own beside the HUD that move with the ship. Drag them like the others: Move the boxes, below."
+
+[[section.control]]
+key = "ship"
+type = "choice"
+label = "Shields, hull and tanks"
+options = ["always", "when-hit", "off"]
+default = "always"
+help = "Your ship filled with what is left of it, each shield face round it, hydrogen and quantum beside it. Always: it thins out with the HUD while nothing changes. When hit: only while something is hit, broken or nearly empty."
+
+[[section.control]]
+key = "height"
+type = "toggle"
+label = "Altitude, and the landing"
+default = true
+help = "A scale that rolls with your height and an arrow for climbing or sinking. As you land it becomes a pad that comes up at you, and says how soft you came down."
+
+[[section.control]]
+key = "height_from"
+type = "slider"
+label = "Altitude from this height down"
+min = 500
+max = 10000
+step = 500
+unit = " m"
+default = 5000
+help = "Over the ground. Over a planet it stays up higher too, as the height over the sea."
+
+[[section.control]]
+key = "pull_up"
+type = "toggle"
+label = "Pull up"
+default = true
+help = "SINK RATE and then PULL UP across the view when the ground comes at you too fast, with an alarm and the co-pilot's voice. It never touches the controls."
+
+[[section.control]]
+key = "beep"
+type = "choice"
+label = "Landing beeps and the alarm come from"
+options = ["computer", "controller", "both", "off"]
+default = "computer"
+help = "Like a car as it parks: quicker and higher the nearer the ground. The controller's speaker needs finer haptics on the Haptics page; until then they come from the computer."
+
+[[section.control]]
+key = "beep_volume"
+type = "slider"
+label = "How loud"
+min = 5
+max = 100
+step = 5
+unit = "%"
+default = 40
+
+[[section.control]]
+key = "liquid"
+type = "choice"
+label = "Tanks filled with liquid"
+options = ["sloshing", "still", "off"]
+default = "sloshing"
+help = "Cluster, orbit, ring and core hold them in the HUD: hydrogen and quantum in a ship, health and water on foot. Sloshing: it swings as you turn, brake and are hit."
+
+[[section.control]]
+key = "weight"
+type = "slider"
+label = "The HUD has weight"
+min = 0
+max = 100
+step = 5
+unit = "%"
+default = 40
+help = "In a ship it swings a little against your turns and flinches when you are hit. 0: it stands still."
+
+[[section.control]]
+key = "live-try"
+type = "button"
+label = "Show turns, hits, a dive and a landing"
+help = "Twenty seconds on the HUD as you have it, with the sounds. It sends nothing to the game."
 
 [[section]]
 title = "Parts"

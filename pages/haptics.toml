@@ -122,6 +122,26 @@ unit = "%"
 test = "Landing: ticks"
 
 [[section.control]]
+key = "cruise"
+type = "slider"
+label = "Engines when cruising"
+help = "After a few seconds at about one speed the ship's rumble drops to this much. Speeding up or braking brings it back."
+default = 15
+max = 100
+step = 5
+unit = "%"
+
+[[section.control]]
+key = "pullup"
+type = "slider"
+label = "Pull up warning"
+help = "Ground coming fast: hard left-right blows and a shaking L2. 0 is off."
+default = 100
+max = 150
+step = 5
+unit = "%"
+
+[[section.control]]
 key = "body"
 type = "slider"
 label = "Your heart and breath"

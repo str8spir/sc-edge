@@ -11,7 +11,7 @@ pub mod sound;
 pub mod speaker;
 pub mod vosk;
 
-use commands::Command;
+use commands::{Command, Want};
 use std::collections::HashMap;
 
 /// The mic stays on this long after the command button is let go, for the end of the last word.
@@ -68,8 +68,8 @@ pub trait Mouth {
 pub struct Step {
     /// Whether the pad's microphone should be on now.
     pub listen: bool,
-    /// Send this command's key, once.
-    pub command: Option<Command>,
+    /// Send this command's key, once, and which way it was meant.
+    pub command: Option<(Command, Want)>,
     /// Lines for the log and the HUD chat.
     pub say: Vec<String>,
 }
@@ -154,7 +154,7 @@ impl Voice {
                 Some(_) if offered.is_empty() => out.say.push("No voice command works here.".into()),
                 Some(e) => {
                     self.begin(16_000);
-                    e.start(offered.iter().flat_map(|c| c.say.iter().cloned()).collect());
+                    e.start(offered.iter().flat_map(|c| c.phrases().cloned()).collect());
                     self.taking = Taking::Command { since: t, let_go: None, offered };
                 }
             }
@@ -206,15 +206,23 @@ impl Voice {
             }
             Taking::Thinking { since, offered } => {
                 let heard = ears.and_then(|e| e.poll());
-                if let Some((text, sure)) = heard {
-                    let at = offered.iter().position(|c| c.say.contains(&text));
+                if let Some((mut text, sure)) = heard {
+                    // A breath at the end is sometimes taken for one more little word: "reject on". Where a command has
+                    // no two ways, that says nothing.
+                    if !offered.iter().any(|c| c.meant(&text).is_some()) {
+                        if let Some((words, _)) = text.rsplit_once(' ').filter(|(w, _)| offered.iter().any(|c| c.on.is_none() && c.meant(w).is_some())) {
+                            text = words.to_owned();
+                        }
+                    }
+                    let at = offered.iter().position(|c| c.meant(&text).is_some());
                     let found = at.map(|i| &offered[i]);
                     let mut verdict = Verdict::Nothing;
                     match found {
                         // Looked at again: the situation may have changed while you spoke.
                         Some(c) if sure * 100.0 >= o.sure as f32 && fits(c) => {
-                            out.say.push(format!("Voice: {}", c.t));
-                            out.command = Some(c.clone());
+                            let want = c.meant(&text).unwrap_or_default();
+                            out.say.push(format!("Voice: {}", if want == Want::Change { &c.t } else { &text }));
+                            out.command = Some((c.clone(), want));
                             verdict = Verdict::Sent(at.unwrap_or_default());
                         }
                         Some(c) if !fits(c) => out.say.push(format!("Voice: \"{}\" does not work here now.", c.t)),

@@ -106,6 +106,8 @@ pub struct Facts {
     pub wall: bool,
     /// How you or your ship are, in percent.
     pub gauges: Vec<(&'static str, u8)>,
+    /// What the dials hold as something liquid, in percent.
+    pub tanks: [Option<(&'static str, u8)>; 2],
     /// The ship's shield faces in percent, while its shields are on.
     pub faces: Vec<u8>,
     /// What the options menu's rows stand at.
@@ -151,6 +153,17 @@ pub fn faces(ship: &crate::snapshot::Ship) -> Vec<u8> {
     ship.faces.iter().map(|f| ((f * 20.0).round() * 5.0) as u8).collect()
 }
 
+/// What fills the two dials: both tanks of a ship, fuel and hull of a car, health and water or air of your own.
+pub fn tanks(s: &crate::snapshot::Snapshot, on_foot: bool) -> [Option<(&'static str, u8)>; 2] {
+    let of = |name, v: Option<f32>| v.map(|v| (name, (v * 100.0).round() as u8));
+    match s.ship.as_ref().filter(|_| !on_foot) {
+        Some(ship) if ship.ground && ship.quantum_fuel.is_none() => [of("Hydrogen", ship.hydrogen), of("Hull", ship.health)],
+        Some(ship) => [of("Hydrogen", ship.hydrogen), of("Quantum", ship.quantum_fuel)],
+        None if s.breathable == Some(false) && s.oxygen.is_some() => [of("Health", s.health), of("Oxygen", s.oxygen)],
+        None => [of("Health", s.health), of("Water", s.thirst.filter(|v| *v > 0.0))],
+    }
+}
+
 /// How you are on foot, or your craft in a seat, as far as the game says; the three that matter most. In fives
 /// while all is well, so that the HUD is not drawn anew for every scratch.
 pub fn gauges(s: &crate::snapshot::Snapshot, on_foot: bool) -> Vec<(&'static str, u8)> {
@@ -158,13 +171,14 @@ pub fn gauges(s: &crate::snapshot::Snapshot, on_foot: bool) -> Vec<(&'static str
     let all = match ship {
         Some(ship) => {
             let shields = ship.shields.filter(|_| !ship.shields_off && !crate::ship::unshielded(&ship.class));
-            vec![("Shields", shields), ("Hull", ship.health), ("Fuel", ship.hydrogen)]
+            // Two tanks: what the engines burn, and what the quantum drive does.
+            vec![("Shields", shields), ("Hull", ship.health), ("Hydrogen", ship.hydrogen), ("Quantum", ship.quantum_fuel)]
         }
         // Oxygen is news only where the air is not. Nothing at all in a gauge means there is no such gauge.
         None => vec![("Health", s.health), ("Oxygen", s.oxygen.filter(|_| s.breathable == Some(false))), ("Water", s.thirst.filter(|v| *v > 0.0)), ("Food", s.hunger.filter(|v| *v > 0.0))],
     };
     let mut all: Vec<_> = all.into_iter().filter_map(|(n, v)| v.map(|v| (n, (v * 100.0).round() as u8))).map(|(n, v)| (n, if v > 30 { (v + 2) / 5 * 5 } else { v })).collect();
-    if all.len() > 3 {
+    if ship.is_none() && all.len() > 3 {
         // Four on foot: the needs share a place, the one you are shorter of.
         let more = if all[2].1 <= all[3].1 { 3 } else { 2 };
         all.remove(more);
@@ -186,6 +200,8 @@ pub fn switched(id: &str, f: &Facts) -> Option<bool> {
         "helmet" => f.helmet,
         "torch" => Some(f.torch),
         "theater" => Some(f.theater),
+        // On is NAV, off is SCM.
+        "master" => f.nav,
         _ => None,
     }
 }
@@ -267,6 +283,7 @@ pub fn mark(panel: &mut Panel, f: &Facts) {
     ship_state(panel, f);
     alerts(panel, f);
     panel.gauges = f.gauges.clone();
+    panel.tanks = f.tanks;
     panel.faces = f.faces.clone();
     panel.bars = f.hurt.clone();
     panel.boot = f.boot.clone();
@@ -415,6 +432,8 @@ pub struct Panel {
     pub flying: bool,
     /// How you or your ship are, in percent, for a design with room for it.
     pub gauges: Vec<(&'static str, u8)>,
+    /// What the dials hold, left and right, in percent.
+    pub tanks: [Option<(&'static str, u8)>; 2],
     /// The ship's shield faces in percent: front, back, left, right; or front, back; or one.
     pub faces: Vec<u8>,
     /// How far the hold of the button now down is, in eighths.
@@ -736,7 +755,12 @@ mod gauge_tests {
         assert_eq!(gauges(&Snapshot { breathable: Some(false), ..me.clone() }, true), [("Health", 100), ("Oxygen", 90), ("Food", 28)]);
         let ship = Ship { class: "AEGS_Gladius".into(), shields: Some(0.52), health: Some(1.0), hydrogen: Some(0.2), ..Ship::default() };
         let seat = Snapshot { ship: Some(ship.clone()), ..me.clone() };
-        assert_eq!(gauges(&seat, false), [("Shields", 50), ("Hull", 100), ("Fuel", 20)]);
+        assert_eq!(gauges(&seat, false), [("Shields", 50), ("Hull", 100), ("Hydrogen", 20)]);
+        let far = Snapshot { ship: Some(Ship { quantum_fuel: Some(0.442), ..ship.clone() }), ..me.clone() };
+        assert_eq!(gauges(&far, false)[3], ("Quantum", 45));
+        assert_eq!(super::tanks(&far, false), [Some(("Hydrogen", 20)), Some(("Quantum", 44))]);
+        assert_eq!(super::tanks(&seat, false)[1], None, "no quantum drive, no tank for it");
+        assert_eq!(super::tanks(&far, true).map(|t| t.map(|t| t.0)), [Some("Health"), Some("Water")]);
         assert_eq!(gauges(&Snapshot { ship: Some(Ship { shields_off: true, ..ship }), ..me }, false)[0].0, "Hull");
         assert_eq!(gauges(&Snapshot::default(), true), [], "nothing told, nothing shown");
     }

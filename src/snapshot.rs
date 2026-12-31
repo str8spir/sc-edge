@@ -30,6 +30,11 @@ pub struct Ship {
     pub boosting: bool,
     pub boost_left: Option<f32>,
     pub hydrogen: Option<f32>,
+    /// The quantum drive's own tank; `None` without such a drive.
+    pub quantum_fuel: Option<f32>,
+    /// Metres above the sea, only near a planet; and metres a second upwards, below zero when sinking.
+    pub above_sea: Option<f32>,
+    pub climb: f32,
     pub shields: Option<f32>,
     pub health: Option<f32>,
     pub quantum: i32,
@@ -211,7 +216,11 @@ pub fn read(f: &v1::TelemetryStreamResponse) -> Snapshot {
             boost: boost.as_ref().map_or(0.0, |b| part(b.output)),
             boosting: boost.as_ref().is_some_and(|b| b.engaged),
             boost_left: boost.as_ref().map(|b| part(b.reserves)),
-            hydrogen: dials.is_some().then(|| part(d.hydrogen_fuel)),
+            // A ship that is switched off reads nothing in either tank.
+            hydrogen: dials.is_some().then(|| part(d.hydrogen_fuel)).filter(|h| *h > 0.0 || d.quantum_fuel.is_some()),
+            quantum_fuel: d.quantum_fuel.filter(|q| q.is_finite() && *q < 1e30).map(part),
+            above_sea: d.altitude.filter(|a| a.is_finite() && a.abs() < 1e7 && !jumps),
+            climb: if jumps { 0.0 } else { real(d.vertical_speed_indicator) },
             shields: v.shields.as_ref().map(|s| part(s.level)),
             health: v.health.map(part),
             quantum: quantum.state,

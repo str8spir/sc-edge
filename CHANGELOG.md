@@ -1,6 +1,34 @@
 # Changelog
 
 ```
+NEW IN 0.29.0
+Your ship, live (page HUD, a section of its own, with a button that shows it all without the game)
+- The dials of cluster, orbit, ring and core hold liquid that swings as you turn, brake and are hit: hydrogen on one side
+  and quantum fuel on the other in a ship, health and water on foot. Compact names both fuels in its middle.
+- A box with your ship filled with what is left of its hull, each shield face round it, and both tanks where the HUD does
+  not hold them, with the minutes left at the rate of late. Always there, only when hit, or off.
+- Altitude on a scale that rolls, with an arrow for climbing and sinking. As you land it becomes a pad that comes up at
+  you, and says how soft you came down, with stars.
+- SINK RATE and PULL UP across the view when the ground comes at you too fast, with an alarm and the co-pilot's voice.
+- Landing beeps, like a car as it parks: from the computer, the controller's speaker or both.
+- The HUD has weight: it swings a little against your turns and flinches when you are hit.
+- All of it in the headset too, liquid standing still there.
+In your hands
+- Landing ticks are longer and stronger, the engines step back for them, L2 taps along and the light bar blinks green.
+- Pull up: left and right blows, L2 shakes, the light bar flashes red. Page Haptics has a slider for it.
+- At a steady speed the engines fade to 15 per cent after about five seconds; speeding up, braking or boost bring them
+  back. The slider is "Engines when cruising".
+- R2 grows heavier while the quantum drive spools. Little hydrogen or quantum fuel: an amber blink now and then.
+Voice
+- "Gear down", "gear up", "shields off", "lights on", "open doors", "travel mode", "combat mode" and the like put a switch
+  that way, whatever it was; the bare word still turns it round. New: "scan mode", "request docking", "hail target",
+  "turret one" and "turret two", while the game takes commands by name.
+- "Wing config" could never be understood, as the recogniser does not know the word: it is "wings" now.
+- The co-pilot also speaks of low quantum fuel.
+Put right
+- The height when landing: with a ship that had landed before, it showed 0 while there were still about three metres to go,
+  and it went away while you hovered. Now it counts to the touch-down itself.
+
 NEW IN 0.28.3
 - Answers read aloud, for the headset, where a chat window is hard to read: the chat replies and the AI helper's answers,
   and a word when your voice note is saved. Ten voices, thirty languages, made on this PC. Page Voice has the download

@@ -53,8 +53,12 @@ pub fn commands(fonts: &Fonts, list: &[Command], ready: bool, verdict: Option<Ve
         // What it does, where the words do not say so.
         let does = c.t.to_lowercase();
         let plain = c.say.first().is_some_and(|w| w.split(' ').all(|w| does.split(' ').any(|d| d == w)));
-        let other = if plain { words.next().map(|w| format!("or {w}")) } else { Some(c.t.clone()) };
-        let other = other.filter(|w| end + 8.0 + width(&fonts.text, w, 12.5) <= room);
+        // One way or the other goes too: "gear down / gear up".
+        let ways = c.on.as_ref().zip(c.off.as_ref()).map(|(a, b)| format!("{} / {}", a.say[0], b.say[0]));
+        let short = ways.as_ref().and(c.on.as_ref()).filter(|w| w.say[0].ends_with(" on")).map(|_| "on / off".to_owned());
+        let or = words.next().map(|w| format!("or {w}"));
+        let other = if plain { [ways, short, or] } else { [ways, short, Some(c.t.clone())] };
+        let other = other.into_iter().flatten().find(|w| end + 8.0 + width(&fonts.text, w, 12.5) <= room);
         if let Some(w) = other {
             cv.text(&fonts.text, end + 8.0, y + 20.5, &w, 12.5, SOFT);
         }

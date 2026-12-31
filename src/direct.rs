@@ -34,6 +34,36 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("v_ifcs_proximity_assist_toggle", "Proximity assist"),
 ];
 
+/// What only your voice asks for by name, with the command above whose switch counts for it; without one it is always
+/// on. Each sets one state, whatever it was before.
+pub const SPOKEN: &[(&str, &str)] = &[
+    ("v_deploy_landing_system", "v_toggle_landing_system"),
+    ("v_retract_landing_system", "v_toggle_landing_system"),
+    ("v_lights_on", "v_lights"),
+    ("v_lights_off", "v_lights"),
+    ("v_open_all_doors", "v_toggle_all_doors"),
+    ("v_close_all_doors", "v_toggle_all_doors"),
+    ("v_power_set_on", "v_power_toggle"),
+    ("v_power_set_off", "v_power_toggle"),
+    ("v_power_set_thrusters_on", "v_power_toggle_thrusters"),
+    ("v_power_set_thrusters_off", "v_power_toggle_thrusters"),
+    ("v_power_set_shields_on", "v_power_toggle_shields"),
+    ("v_power_set_shields_off", "v_power_toggle_shields"),
+    ("v_power_set_weapons_on", "v_power_toggle_weapons"),
+    ("v_power_set_weapons_off", "v_power_toggle_weapons"),
+    ("v_master_mode_set_nav", "v_master_mode_cycle"),
+    ("v_master_mode_set_scm", "v_master_mode_cycle"),
+    ("v_transform_deploy", "v_transform_cycle"),
+    ("v_transform_retract", "v_transform_cycle"),
+    ("v_vtol_on", "v_vtol_toggle"),
+    ("v_vtol_off", "v_vtol_toggle"),
+    ("v_set_scan_mode", ""),
+    ("v_toggle_docking_request", ""),
+    ("v_target_hail", ""),
+    ("v_enter_remote_turret_1", ""),
+    ("v_enter_remote_turret_2", ""),
+];
+
 pub fn title(cmd: &str) -> &str {
     COMMANDS.iter().find(|c| c.0 == cmd).map_or(cmd, |c| c.1)
 }
@@ -90,7 +120,8 @@ impl Service {
             return HashSet::new();
         };
         let works = |c: &str| self.refused.get(c).is_none_or(|n| *n < ENOUGH);
-        COMMANDS.iter().map(|c| c.0).filter(|c| list.contains(*c) && works(c) && on(c)).map(str::to_owned).collect()
+        let all = COMMANDS.iter().map(|c| (c.0, c.0)).chain(SPOKEN.iter().copied());
+        all.filter(|(c, switch)| list.contains(*c) && works(c) && (switch.is_empty() || on(switch))).map(|c| c.0.to_owned()).collect()
     }
 
     /// Asks the game for it. The answer comes with `news`.

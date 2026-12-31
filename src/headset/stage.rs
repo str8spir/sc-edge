@@ -1,5 +1,5 @@
-//! The boxes the headset shows, put together into one picture: the newest talk on top, then alerts, then the keyboard,
-//! then the strip at the bottom.
+//! The boxes the headset shows, put together into one picture: the newest talk on top, then alerts, then what the
+//! craft is doing, then the keyboard, then the strip at the bottom.
 
 use crate::draw::Picture;
 use std::time::Instant;
@@ -15,6 +15,7 @@ pub struct Stage {
     strip: Option<Picture>,
     alert: Option<Picture>,
     keys: Option<Picture>,
+    live: Option<Picture>,
     test: Option<(Picture, Instant)>,
     /// What was just said, until when: it would stand in your view for good otherwise.
     talk: Option<(Picture, Instant)>,
@@ -56,6 +57,10 @@ impl Stage {
 
     pub fn keys(&mut self, picture: Option<Picture>) {
         Self::set(&mut self.keys, picture, &mut self.version);
+    }
+
+    pub fn live(&mut self, picture: Option<Picture>) {
+        Self::set(&mut self.live, picture, &mut self.version);
     }
 
     pub fn test(&mut self, picture: Picture, until: Instant) {
@@ -101,7 +106,7 @@ impl Stage {
     }
 
     pub fn frame(&self) -> Frame {
-        let parts: Vec<&Picture> = [self.test.as_ref().map(|t| &t.0), self.talk.as_ref().map(|t| &t.0), self.alert.as_ref(), self.keys.as_ref(), self.strip.as_ref()]
+        let parts: Vec<&Picture> = [self.test.as_ref().map(|t| &t.0), self.talk.as_ref().map(|t| &t.0), self.alert.as_ref(), self.live.as_ref(), self.keys.as_ref(), self.strip.as_ref()]
             .into_iter()
             .flatten()
             .filter(|p| p.w > 0 && p.h > 0)

@@ -704,6 +704,22 @@ fn wrap(widths: &[f32]) -> Vec<(usize, usize, f32)> {
     lines(tight)
 }
 
+/// How far apart the two dials are in one piece.
+fn spread(detail: Detail) -> f32 {
+    if detail == Detail::Quiet { 372.0 } else { 416.0 }
+}
+
+/// Where the dials are that hold a tank, as `dials::discs` says it.
+pub(super) fn discs(design: Design, detail: Detail, split: bool) -> Vec<(usize, f32, f32, f32, f32)> {
+    // The keys go round an empty middle.
+    let (up, r) = (FOOT + OUT, if design == Design::Orbit { WAY - 17.0 } else { OUT - 1.0 });
+    if split {
+        vec![(LEFT, REACH, up, r, 0.0), (RIGHT, REACH, up, r, 0.0)]
+    } else {
+        vec![(MIDDLE, (WIDTH - spread(detail)) / 2.0, up, r, 0.0), (MIDDLE, (WIDTH + spread(detail)) / 2.0, up, r, 0.0)]
+    }
+}
+
 pub fn draw(fonts: &Fonts, p: &Panel, scale: f32, split: bool) -> Parts {
     if matches!(fonts.design, Design::Core | Design::Cluster) {
         return dials::draw(fonts, p, scale, split);
@@ -770,7 +786,7 @@ pub fn draw(fonts: &Fonts, p: &Panel, scale: f32, split: bool) -> Parts {
     let above = HIGH + 18.0;
     let high = above + lines.len().max(2) as f32 * LINE + 4.0 + 2.0 * OUT + FOOT;
     let cy = high - FOOT - OUT;
-    let apart = if split { WIDTH - 2.0 * REACH } else if fonts.detail == Detail::Quiet { 372.0 } else { 416.0 };
+    let apart = if split { WIDTH - 2.0 * REACH } else { spread(fonts.detail) };
     let middle = WIDTH / 2.0;
     let dial = |x: f32| [x - REACH, high - 2.0 * OUT - FOOT - 4.0, 2.0 * REACH, 2.0 * OUT + FOOT + 4.0];
     let bars = high - 2.0 * OUT - FOOT - 4.0;
@@ -906,6 +922,22 @@ fn centre(all: &mut Sheets, fonts: &Fonts, p: &Panel, look: &Look, dials: [(f32,
             x += switch + 6.0;
         }
         cv.text(&fonts.text, x, line + 4.4, &small, tiny, if warning { RED } else if p.hint.is_some() { AMBER } else { SOFT });
+    }
+
+    // What the dials hold, on both sides of the mode, where there is room.
+    for (n, t) in p.tanks.iter().enumerate() {
+        let Some((name, v)) = t else { continue };
+        let (text, low) = (format!("{v}%"), f32::from(*v) / 100.0);
+        let out = if n == 0 { -1.0 } else { 1.0 };
+        let w = 16.0 + width(&fonts.bold, &text, 13.5);
+        let from = middle + out * (wide / 2.0 + 9.0) - if n == 0 { w } else { 0.0 };
+        if (from + w / 2.0 - middle).abs() + w / 2.0 > (dials[1].0 - dials[0].0) / 2.0 - CLEAR - 2.0 {
+            continue;
+        }
+        let c = liquid::hue(liquid::of(name), low);
+        let art = match *name { "Health" => "med", "Water" => "drop", "Oxygen" => "air", "Hull" => "hull", "Quantum" => "quantum", _ => "fuel" };
+        picture_at(fonts, cv, art, (from + 6.0, line), 13.0, c);
+        cv.text(&fonts.bold, from + 16.0, line + 4.8, &text, 13.5, if *v < 25 { c } else { WHITE });
     }
 
     // Together they have what is between the dials, less the gauges and the two signs.
