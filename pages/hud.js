@@ -130,7 +130,7 @@ export default async function (root, app, page) {
     const show = (all) => list.replaceChildren(...(all.length ? all.map((n) => el("div", { className: "row check" }, el("i", { className: "lamp", "aria-hidden": "true" }), el("div", { className: "name" }, el("b", {}, n === "before" ? "What you had before" : n)),
       el("div", { className: "extra" }, el("button", { onclick: () => did({ do: "wear", name: n }, "The look is on.") }, "Put on"), el("button", { onclick: () => did({ do: "forget", name: n }, "Deleted.") }, "Delete")))) : [el("p", { className: "help" }, "None kept yet.")]));
     show(await app.call("looks"));
-    return el("section", { className: "wide" }, el("h3", {}, "Your looks"), el("p", { className: "help" }, "Everything on this page in one: designs, finish, size, colours, pictures. Where the parts stand on your screen is not in it."),
+    return el("section", { className: "wide" }, el("h3", {}, "Your looks"), el("p", { className: "help" }, "How the HUD looks, in one: designs, finish, size, colours, pictures. What it warns you of, and where its parts stand, stays as you have it."),
       el("div", { className: "bar" }, name, el("button", { onclick: () => (name.value.trim() ? did({ do: "keep", name: name.value.trim() }, "Kept.") : name.focus()) }, "Keep what I have now"), el("button", { onclick: give }, "Save as a file"), el("button", { onclick: () => file.click() }, "Take from a file"), file), list);
   }
 

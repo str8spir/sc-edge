@@ -185,9 +185,8 @@ impl Phone {
     }
 
     fn serve(&self, mut stream: TcpStream) -> std::io::Result<()> {
-        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
         stream.set_write_timeout(Some(Duration::from_secs(5)))?;
-        let Some(q) = read(&stream) else { return Ok(()) };
+        let Some(q) = read(&stream, Duration::from_secs(5)) else { return Ok(()) };
         let (status, kind, body) = self.answer(&q);
         write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'\r\nConnection: close\r\n\r\n", body.len())?;
         stream.write_all(body.as_bytes())
@@ -249,8 +248,22 @@ struct Question {
     body: String,
 }
 
-fn read(stream: &TcpStream) -> Option<Question> {
-    let mut r = BufReader::new(stream.take(8 * 1024));
+/// Reads until a moment, however slowly it drips: nobody holds a place for long.
+struct Until<'a>(&'a TcpStream, Instant);
+
+impl Read for Until<'_> {
+    fn read(&mut self, to: &mut [u8]) -> std::io::Result<usize> {
+        let left = self.1.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        self.0.set_read_timeout(Some(left))?;
+        self.0.read(to)
+    }
+}
+
+fn read(stream: &TcpStream, wait: Duration) -> Option<Question> {
+    let mut r = BufReader::new(Until(stream, Instant::now() + wait).take(8 * 1024));
     let mut line = String::new();
     r.read_line(&mut line).ok()?;
     let mut first = line.split_whitespace();
@@ -421,6 +434,26 @@ mod tests {
         assert!(!j.to_string().contains("Somebody"), "nobody is named");
         let j = View { snap: Some(&snap), on_foot: true, ..View::default() }.json();
         assert_eq!(j["gauges"][0], json!(["Health", 80, null]));
+    }
+
+    #[test]
+    fn nobody_holds_a_place_by_dripping() {
+        let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mut slow = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let (stream, _) = l.accept().unwrap();
+        let drip = std::thread::spawn(move || {
+            for _ in 0..40 {
+                if slow.write_all(b"G").is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let began = Instant::now();
+        assert!(read(&stream, Duration::from_millis(300)).is_none());
+        assert!(began.elapsed() < Duration::from_millis(1500), "{:?}", began.elapsed());
+        drop(stream);
+        drip.join().unwrap();
     }
 
     #[test]

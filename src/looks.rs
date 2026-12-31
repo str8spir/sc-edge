@@ -11,6 +11,13 @@ const KIND: &str = "sc-edge look";
 /// What you had before another look was put on.
 const BEFORE: &str = "before";
 
+/// On the same page, but nobody else's to choose: what warns and tells you, and where things stand.
+const YOURS: [&str; 14] = ["notices", "alarm", "lists", "landing", "hits", "contract", "height", "height_from", "pull_up", "beep", "beep_volume", "display", "snap", "per_ship"];
+
+fn of_a_look(key: &str) -> bool {
+    !YOURS.contains(&key)
+}
+
 fn folder(user: &Path) -> PathBuf {
     user.join("looks")
 }
@@ -25,7 +32,7 @@ fn name(given: &str) -> Result<String, String> {
 /// The look as it is now.
 pub fn now(s: &Settings, user: &Path) -> Result<Json, String> {
     let saved = s.snapshot()["saved"]["hud"].as_object().cloned().unwrap_or_default();
-    let settings: Map<String, Json> = saved.into_iter().filter(|(_, v)| !v.is_object()).collect();
+    let settings: Map<String, Json> = saved.into_iter().filter(|(k, v)| !v.is_object() && of_a_look(k)).collect();
     let file = edits::hud(user)?["file"].clone();
     let mut pictures = Map::new();
     for p in file["icons"].as_object().into_iter().flat_map(|m| m.values()).filter_map(Json::as_str).filter(|p| edits::plain(p)) {
@@ -67,7 +74,7 @@ pub fn take(s: &Settings, user: &Path, new: &Json) -> Result<(), String> {
     }
     let given = new["settings"].as_object().cloned().unwrap_or_default();
     let mut values = Vec::new();
-    for (key, v) in &given {
+    for (key, v) in given.iter().filter(|g| of_a_look(g.0)) {
         let v = crate::panel::to_toml(v).ok_or_else(|| format!("{key} has no value"))?;
         // A newer copy may know more than this one: what is unknown here is left out.
         if s.known("hud", key) {
@@ -115,7 +122,7 @@ pub fn take(s: &Settings, user: &Path, new: &Json) -> Result<(), String> {
         }
     }
     let old = s.snapshot()["saved"]["hud"].as_object().cloned().unwrap_or_default();
-    for key in old.iter().filter(|(k, v)| !v.is_object() && !given.contains_key(*k)).map(|v| v.0) {
+    for key in old.iter().filter(|(k, v)| !v.is_object() && of_a_look(k) && !given.contains_key(*k)).map(|v| v.0) {
         s.set("hud", key, None, None)?;
     }
     for (key, v) in values {
@@ -194,6 +201,10 @@ mod tests {
         assert!(!folder(&user).exists() && s.text("hud.design") == "ring");
         take(&s, &user, &with("/settings", json!({ "design": "core", "from_the_future": 3 }))).unwrap();
         assert_eq!(s.text("hud.design"), "core");
+        s.set("hud", "beep_volume", None, Some(70.into())).unwrap();
+        take(&s, &user, &with("/settings", json!({ "design": "ring", "pull_up": false, "notices": false }))).unwrap();
+        assert!(s.text("hud.design") == "ring" && s.flag("hud.pull_up") && s.flag("hud.notices") && s.number("hud.beep_volume") == 70.0, "warnings stay yours");
+        assert!(now(&s, &user).unwrap()["settings"].get("beep_volume").is_none());
         assert!(name("../x").is_err() && name("a/b").is_err() && name("").is_err());
         assert_eq!(bytes(&crate::helper::base64(b"any thing at all")).unwrap(), b"any thing at all");
         let _ = std::fs::remove_dir_all(user);

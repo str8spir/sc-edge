@@ -80,11 +80,13 @@ pub struct Logbook {
     craft: Option<(String, bool)>,
     sinks: Vec<(f64, f32)>,
     trip: Option<(Trip, f32)>,
+    /// The same frame is looked at many times over: a death counts as it begins.
+    dead: bool,
 }
 
 impl Logbook {
     pub fn new(folder: PathBuf) -> Logbook {
-        Logbook { folder, now: None, last: 0.0, written: 0.0, craft: None, sinks: Vec::new(), trip: None }
+        Logbook { folder, now: None, last: 0.0, written: 0.0, craft: None, sinks: Vec::new(), trip: None, dead: false }
     }
 
     /// `now` in seconds since 1970. What it saw comes back whether or not it is written down.
@@ -102,10 +104,11 @@ impl Logbook {
         if let Some(m) = s.money {
             e.money = Some((e.money.map_or(m, |v| v.0), m));
         }
-        if s.events.died {
+        if s.events.died && !self.dead {
             e.deaths += 1;
             seen.push(Moment::Died);
         }
+        self.dead = s.events.died;
         for h in heard.iter().filter(|h| crate::extras::cards::fresh(h, now)) {
             match &h.news {
                 News::Done { .. } => e.contracts += 1,
@@ -269,6 +272,22 @@ mod tests {
         forget(&dir, e["id"].as_str().unwrap()).unwrap();
         assert_eq!(read(&dir), json!([]));
         assert!(forget(&dir, "../x").is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_death_counts_once_however_often_it_is_looked_at() {
+        let dir = folder("death");
+        let mut l = Logbook::new(dir.clone());
+        let alive = Snapshot::default();
+        let dead = Snapshot { events: crate::snapshot::Events { died: true, ..Default::default() }, ..Snapshot::default() };
+        let mut told = Vec::new();
+        for n in 0..400 {
+            let snap = if (100..125).contains(&n) || (300..310).contains(&n) { &dead } else { &alive };
+            told.extend(l.step(9_000.0 + f64::from(n) * 0.2, true, Some(snap), None, &[]));
+        }
+        l.write();
+        assert_eq!((told, &read(&dir)[0]["deaths"]), (vec![Moment::Died; 2], &json!(2)));
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -1,6 +1,11 @@
 # Changelog
 
 ```
+NEW IN 0.30.1
+- Logbook: a death counts once. It counted for as long as the game's word of it stood there, dozens of times.
+- A look taken from somebody else changes how the HUD looks, and never what it warns you of.
+- Phone panel: a device in the network that sends its question a byte at a time no longer holds a place.
+
 NEW IN 0.30.0
 Everything here is a switch, and off until you turn it on, unless it says otherwise. Page Ideas has a Test button for nearly
 each: it shows the thing for a few seconds without the game.
