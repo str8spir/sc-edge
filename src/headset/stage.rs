@@ -1,11 +1,12 @@
 //! The boxes the headset shows, put together into one picture: the newest talk on top, then alerts, then what the
 //! craft is doing, then the keyboard, then the strip at the bottom.
 
+use super::gaze::{self, Check, Focus, Found, Looked, Places, Seen, Tracker, Wish};
 use super::visor::{self, Moving, Power, Set};
 use crate::draw::{live::together, visor::Rim, Picture};
 use crate::extras::stage::{self as extra, BOXES};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const GAP: usize = 14;
 /// The headset's picture grows by this many pixels at a time.
@@ -68,7 +69,42 @@ pub struct Stage {
     filled: Boxes,
     /// The size its parts are drawn for, beside the headset's own; 0 while nobody said.
     drawn: f32,
+    pub wish: Wish,
+    eyes: Eyes,
 }
+
+/// What your eyes have to do with it.
+#[derive(Default)]
+struct Eyes {
+    tracker: Tracker,
+    /// What the headset last said, for whoever takes the next step.
+    new: Option<Option<[f32; 2]>>,
+    at: Option<Instant>,
+    seen: Seen,
+    /// There was a gaze at some time.
+    ever: bool,
+    focus: Focus,
+    looked: Looked,
+    places: Places,
+    /// Until when the ring shows and the parts react, whatever the settings say; and since when, for eyes that only pretend.
+    test: Option<(Instant, Instant)>,
+    check: Option<Checking>,
+    found: Option<Found>,
+}
+
+/// The eye check: first the words, then the dots, then the words with what came of it.
+struct Checking {
+    since: Instant,
+    words: Arc<Picture>,
+    accent: [u8; 3],
+    dots: Option<Check>,
+    /// When it goes away again.
+    until: Option<Instant>,
+}
+
+/// How long you have to read what the eye check wants from you, and what it found.
+const READ: f32 = 4.0;
+const RESULT: f32 = 14.0;
 
 /// What is to be seen now.
 pub struct Frame {
@@ -79,6 +115,8 @@ pub struct Frame {
     pub base: usize,
     /// It is the visor, which goes around you.
     pub visor: bool,
+    /// Where each part of it is.
+    pub places: Places,
 }
 
 /// What to make the next picture of. The visor is put together after the lock is let go: it takes a while.
@@ -93,13 +131,18 @@ pub struct Look {
     power: Power,
     moving: Option<Moving>,
     drawn: f32,
+    looked: Looked,
+    dot: Option<visor::Dot>,
 }
 
 impl Next {
     pub fn frame(self, bend: impl Fn(&Set) -> f32) -> Frame {
         match self {
             Next::Plain(f) => f,
-            Next::Visor(l) => Frame { picture: visor::compose(&l.boxes, &l.set, l.power, bend(&l.set), l.moving.as_ref(), l.drawn), full: l.set.points().0 as f32, base: 0, visor: true },
+            Next::Visor(l) => {
+                let (picture, places) = visor::laid_out(&l.boxes, &l.set, l.power, bend(&l.set), l.moving.as_ref(), l.drawn, &l.looked, l.dot).unzip();
+                Frame { picture, full: l.set.points().0 as f32, base: 0, visor: true, places: places.unwrap_or_default() }
+            }
         }
     }
 }
@@ -207,6 +250,113 @@ impl Stage {
         self.edit.as_ref().map_or(self.visor, |e| e.0)
     }
 
+    /// What the headset says of your eyes now, in degrees to the right and up; `None` if it says nothing.
+    pub fn eyes(&mut self, at: Option<[f32; 2]>) {
+        self.eyes.new = Some(at);
+    }
+
+    /// Whether anything wants to know where you look.
+    pub fn wants_eyes(&self) -> bool {
+        self.wish.on || self.eyes.test.is_some() || self.eyes.check.is_some()
+    }
+
+    pub fn sharper(&self) -> f32 {
+        if self.wish.on && self.visor.on && self.eyes.ever || self.eyes.test.is_some() { self.wish.times.clamp(1.0, 1.6) } else { 1.0 }
+    }
+
+    pub fn seen(&self) -> Seen {
+        self.eyes.seen
+    }
+
+    /// Where the parts are in the picture that shows.
+    pub fn placed(&mut self, places: Places) {
+        self.eyes.places = places;
+    }
+
+    /// Lets the parts react until then, with the ring that shows where you look. Without a gaze it is acted out.
+    pub fn try_eyes(&mut self, now: Instant, until: Instant) {
+        self.eyes.test = Some((now, until));
+    }
+
+    /// Starts the eye check. `words` say what to do.
+    pub fn check(&mut self, now: Instant, words: Picture, accent: [u8; 3]) {
+        self.eyes.check = Some(Checking { since: now, words: words.into(), accent, dots: None, until: None });
+        self.eyes.found = None;
+        self.version += 1;
+    }
+
+    pub fn checking(&self) -> bool {
+        self.eyes.check.is_some()
+    }
+
+    /// What the eye check found, once.
+    pub fn found(&mut self) -> Option<Found> {
+        self.eyes.found.take()
+    }
+
+    /// The words with what came of the eye check, to stay a while.
+    pub fn told(&mut self, now: Instant, words: Picture) {
+        if let Some(c) = &mut self.eyes.check {
+            (c.words, c.dots, c.until) = (words.into(), None, Some(now + Duration::from_secs_f32(RESULT)));
+            self.version += 1;
+        }
+    }
+
+    /// Where you look, and what that does to the parts.
+    fn look(&mut self, now: Instant) {
+        let secs = self.eyes.at.replace(now).map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f32()).min(0.2);
+        if !self.wants_eyes() && self.eyes.looked == Looked::default() {
+            self.eyes.seen = Seen::Nothing;
+            self.eyes.tracker = Tracker::default();
+            return;
+        }
+        let set = self.now();
+        let e = &mut self.eyes;
+        if let Some(new) = e.new.take() {
+            e.seen = e.tracker.step(secs, new);
+            e.ever |= matches!(e.seen, Seen::At(_));
+        }
+        let raw = if let Seen::At(at) = e.seen { Some(at) } else { None };
+        if let Some(c) = &mut e.check {
+            self.version += 1;
+            if c.until.is_some_and(|t| now >= t) {
+                e.check = None;
+            } else if c.dots.is_none() && c.until.is_none() && now.saturating_duration_since(c.since).as_secs_f32() >= READ {
+                c.dots = Some(Check::default());
+            } else if let Some(d) = &mut c.dots {
+                let dot = gaze::DOTS[d.dot().0];
+                if let Some(f) = d.step(secs, raw, visor::seen_at(&set, visor::point_at(&set, dot))) {
+                    // The words with it are drawn elsewhere, and come at once.
+                    (e.found, c.dots, c.until) = (Some(f), None, Some(now + Duration::from_secs(3)));
+                }
+            }
+        }
+        let trying = e.test.filter(|t| now < t.1);
+        if trying.is_none() {
+            e.test = None;
+        }
+        let free = self.edit.is_none() && e.check.is_none();
+        let wish = Wish { on: free && (self.wish.on || trying.is_some()), ..self.wish };
+        let per = set.points().2;
+        let mut at = raw.map(|at| visor::point_at(&set, self.wish.right(at)));
+        if let (None, Some((since, _))) = (at, trying) {
+            at = acted(now.saturating_duration_since(since).as_secs_f32(), &e.places);
+        }
+        let moved = e.focus.step(secs, at, &e.places, per, &wish);
+        let ring = at.filter(|_| wish.on && (wish.ring || trying.is_some()));
+        let looked = Looked { grown: e.focus.grown(), times: wish.times, inward: wish.inward, clear: wish.clear, ring };
+        let looked = if looked.ring.is_none() && looked.grown.iter().all(|g| *g == 0.0) { Looked::default() } else { looked };
+        // The ring does not need every hair's breadth.
+        let far = |a: Option<[f32; 2]>, b: Option<[f32; 2]>| match (a, b) {
+            (Some(a), Some(b)) => (a[0] - b[0]).hypot(a[1] - b[1]) > per * 0.15,
+            (a, b) => a != b,
+        };
+        if moved || far(looked.ring, e.looked.ring) || (looked.grown, looked.times, looked.inward, looked.clear) != (e.looked.grown, e.looked.times, e.looked.inward, e.looked.clear) {
+            e.looked = looked;
+            self.version += 1;
+        }
+    }
+
     pub fn test(&mut self, picture: Picture, until: Instant) {
         self.test = Some((picture, until));
         self.version += 1;
@@ -233,10 +383,11 @@ impl Stage {
             self.test = None;
             self.version += 1;
         }
+        self.look(now);
         let secs = self.at.replace(now).map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f32()).min(0.2);
         let on = match &self.sample {
             Some((_, until)) => now < *until,
-            None => self.edit.is_some() || self.visor.on && self.helmet,
+            None => self.edit.is_some() || self.eyes.check.is_some() || self.visor.on && self.helmet,
         };
         if self.power.step(on, secs) {
             self.version += 1;
@@ -257,7 +408,17 @@ impl Stage {
         if self.edit.is_some() {
             boxes.filled(&self.filled);
         }
-        Some(Next::Visor(Box::new(Look { boxes, set: Set { on: true, ..self.now() }, power: self.power, moving: self.edit.as_ref().map(|e| e.1.clone()), drawn: self.drawn_size() })))
+        let mut moving = self.edit.as_ref().map(|e| e.1.clone());
+        let mut dot = None;
+        if let Some(c) = &self.eyes.check {
+            // Nothing else to look at meanwhile.
+            boxes = Boxes { rim: boxes.rim, ..Boxes::default() };
+            match &c.dots {
+                Some(d) => dot = Some((gaze::DOTS[d.dot().0], d.dot().1)),
+                None => moving = Some(Moving { spot: None, words: c.words.clone(), accent: c.accent }),
+            }
+        }
+        Some(Next::Visor(Box::new(Look { boxes, set: Set { on: true, ..self.now() }, power: self.power, moving, drawn: self.drawn_size(), looked: self.eyes.looked, dot })))
     }
 
     /// The same in a picture that keeps its size: it only ever grows, so that the headset has nothing to move or
@@ -278,7 +439,7 @@ impl Stage {
             let to = ((y + row) * *w + x) * 4;
             rgba[to..to + p.w * 4].copy_from_slice(&p.rgba[row * p.w * 4..(row + 1) * p.w * 4]);
         }
-        Next::Plain(Frame { picture: Some(Picture { w: *w, h: *h, rgba }), full: f.full, base: *base, visor: false })
+        Next::Plain(Frame { picture: Some(Picture { w: *w, h: *h, rgba }), full: f.full, base: *base, visor: false, places: Places::default() })
     }
 
     pub fn frame(&self) -> Next {
@@ -301,7 +462,7 @@ impl Stage {
         let full = if self.full > 0.0 { self.full } else { parts.iter().map(|p| p.w).max().unwrap_or(1) as f32 };
         let base = self.strip.as_ref().filter(|_| !bare).map_or(0, |p| p.h);
         if parts.is_empty() {
-            return Frame { picture: None, full, base, visor: false };
+            return Frame { picture: None, full, base, visor: false, places: Places::default() };
         }
         let w = parts.iter().map(|p| p.w).max().unwrap_or(0);
         let h = parts.iter().map(|p| p.h).sum::<usize>() + GAP * (parts.len() - 1);
@@ -315,14 +476,21 @@ impl Stage {
             }
             y += p.h + GAP;
         }
-        Frame { picture: Some(Picture { w, h, rgba }), full, base, visor: false }
+        Frame { picture: Some(Picture { w, h, rgba }), full, base, visor: false, places: Places::default() }
     }
+}
+
+/// Eyes for a look at it without a headset that has any: they go from one part to the next, and between them to the
+/// middle.
+fn acted(secs: f32, places: &Places) -> Option<[f32; 2]> {
+    let all: Vec<[f32; 2]> = [visor::RIGHT, visor::LEFT, visor::CARDS, visor::CRAFT, visor::TALK, visor::HEIGHT].into_iter().filter_map(|n| places[n]).map(|[x, y, w, h]| [x + w / 2.0, y + h / 2.0]).collect();
+    let turn = (secs / 2.6) as usize;
+    (secs % 2.6 > 0.5).then(|| all.get(turn % all.len().max(1)).copied()).flatten()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     fn of(n: Next) -> Frame {
         n.frame(|_| 0.0)
@@ -460,5 +628,103 @@ mod tests {
         now += Duration::from_millis(50);
         s.version(now);
         assert!(of(s.frame()).visor);
+    }
+
+    /// Runs the visor for a while with eyes that look somewhere, and says what came of it.
+    fn gaze(s: &mut Stage, now: &mut Instant, secs: f32, at: impl Fn(&Stage, usize) -> Option<[f32; 2]>) -> Vec<Found> {
+        let mut found = Vec::new();
+        for n in 0..(secs / 0.02) as usize {
+            *now += Duration::from_millis(20);
+            let at = at(s, n);
+            s.eyes(at);
+            let v = s.version;
+            if s.version(*now) != v {
+                let f = of(s.steady());
+                s.placed(f.places);
+            }
+            found.extend(s.found());
+        }
+        found
+    }
+
+    #[test]
+    fn the_part_you_look_at_grows_and_goes_back() {
+        let mut s = Stage::default();
+        let mut now = Instant::now();
+        s.parts([Some(solid(300, 60, 200)), Some(solid(200, 80, 200)), Some(solid(200, 80, 200)), None]);
+        let set = Set { on: true, rim: false, ..Set::default() };
+        s.setup(set);
+        s.helmet(true);
+        assert!(!s.wants_eyes() && s.sharper() == 1.0);
+        // The tracker is four degrees off to the left, and that is made up for.
+        s.wish = Wish { on: true, shift: [4.0, 0.0], ..Wish::default() };
+        gaze(&mut s, &mut now, 2.0, |_, n| Some([0.0, (n % 3) as f32 * 0.1]));
+        assert_eq!((s.eyes.looked, s.sharper()), (Looked::default(), 1.35));
+        let of_right = |s: &Stage| {
+            let [x, y, w, h] = s.eyes.places[visor::RIGHT].unwrap();
+            let a = visor::seen_at(&set, [x + w / 2.0, y + h / 2.0]);
+            (w, [a[0] - 4.0, a[1]])
+        };
+        let (wide, at) = of_right(&s);
+        let v = s.version(now);
+        gaze(&mut s, &mut now, 1.5, |_, n| Some([at[0], at[1] + (n % 3) as f32 * 0.1]));
+        assert!((of_right(&s).0 / wide - 1.35).abs() < 0.02 && s.version(now) > v, "{} {wide}", of_right(&s).0);
+        // At rest it needs no new pictures.
+        let v = s.version(now);
+        gaze(&mut s, &mut now, 1.0, |_, n| Some([at[0], at[1] + (n % 3) as f32 * 0.1]));
+        assert_eq!(s.version(now), v);
+        gaze(&mut s, &mut now, 1.5, |_, n| Some([0.0, (n % 3) as f32 * 0.1]));
+        assert_eq!(of_right(&s).0, wide);
+        // Switched off in between it goes back too, and then rests.
+        gaze(&mut s, &mut now, 1.5, |_, n| Some([at[0], at[1] + (n % 3) as f32 * 0.1]));
+        s.wish.on = false;
+        gaze(&mut s, &mut now, 1.0, |_, _| None);
+        assert_eq!((of_right(&s).0, s.eyes.looked, s.seen()), (wide, Looked::default(), Seen::Nothing));
+    }
+
+    #[test]
+    fn without_any_eyes_the_test_plays_by_itself() {
+        let mut s = Stage::default();
+        let mut now = Instant::now();
+        let b = Boxes { parts: [None, Some(solid(200, 80, 200).into()), Some(solid(200, 80, 200).into()), None], ..Boxes::default() };
+        s.sample(b, now + Duration::from_secs(12));
+        s.try_eyes(now, now + Duration::from_secs(12));
+        let mut most = [0.0f32; 2];
+        for _ in 0..40 {
+            gaze(&mut s, &mut now, 0.2, |_, _| None);
+            let g = s.eyes.looked.grown;
+            most = [most[0].max(g[visor::LEFT]), most[1].max(g[visor::RIGHT])];
+            assert!(g[visor::LEFT] + g[visor::RIGHT] < 1.6);
+        }
+        assert_eq!(most, [1.0, 1.0]);
+        gaze(&mut s, &mut now, 8.0, |_, _| None);
+        assert!(!s.wants_eyes() && s.eyes.looked == Looked::default() && !of(s.frame()).visor);
+    }
+
+    #[test]
+    fn the_eye_check_runs_from_its_words_to_its_result() {
+        let mut s = Stage::default();
+        let mut now = Instant::now();
+        s.parts([Some(solid(300, 60, 90)), None, None, None]);
+        s.check(now, solid(60, 20, 77), [1; 3]);
+        // Eyes that follow the dots, with a tracker that is three degrees off.
+        let follow = |s: &Stage, n: usize| {
+            let dot = s.eyes.check.as_ref().and_then(|c| c.dots.as_ref()).map_or([0.0; 2], |d| gaze::DOTS[d.dot().0]);
+            Some([dot[0] - 3.0 + (n % 3) as f32 * 0.1, dot[1] + 1.0])
+        };
+        assert!(gaze(&mut s, &mut now, 3.0, follow).is_empty());
+        let p = of(s.frame()).picture.unwrap();
+        assert!(p.rgba.chunks(4).any(|c| c[0] == 77 && c[3] > 60) && p.rgba.chunks(4).all(|c| c[0] != 90), "the words, and nothing else");
+        let found = gaze(&mut s, &mut now, 12.5, follow);
+        let [Found::Good { shift, .. }] = found[..] else { panic!("{found:?}") };
+        assert!((shift[0] - 2.9).abs() < 0.2 && (shift[1] + 1.0).abs() < 0.2, "{shift:?}");
+        s.told(now, solid(60, 20, 78));
+        gaze(&mut s, &mut now, 5.0, follow);
+        assert!(s.checking() && of(s.frame()).picture.unwrap().rgba.chunks(4).any(|c| c[0] == 78 && c[3] > 60));
+        gaze(&mut s, &mut now, 12.0, follow);
+        assert!(!s.checking() && !s.wants_eyes() && !of(s.frame()).visor);
+        // Nobody there.
+        s.check(now, solid(60, 20, 77), [1; 3]);
+        assert_eq!(gaze(&mut s, &mut now, 8.0, |_, _| None), [Found::NoGaze]);
     }
 }

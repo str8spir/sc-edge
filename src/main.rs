@@ -335,8 +335,14 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         move || headset::sample::boxes(&fonts, finish, accent, 1.25 * fonts.look.scale() * size)
     };
     // The visor being set up with the pad, and when that last moved on.
-    let mut visor_edit: Option<(headset::edit::Edit, f64)> = None;
-    let mut vr_link = Link::new(&settings, &c);
+    let mut visor_edit: Option<(headset::edit::Edit, f64, u64)> = None;
+    let mut vr_link = {
+        // Which build used these settings last. Before 0.31 nobody wrote it down.
+        let last = user.join("version.txt");
+        let older = !last.exists();
+        let _ = std::fs::write(&last, env!("CARGO_PKG_VERSION"));
+        Link::new(&settings, &c, older)
+    };
     vr_link.step(&headset, &settings, c.vr == "off", || draw::boxed(&fonts, "SC Edge: the HUD sits here", false, 3.0), || visor_sample(&fonts, &settings, last_accent, headset.drawn_size())());
     {
         let notes = notes.clone();
@@ -541,7 +547,8 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             }
         }
         try_voice |= !settings.take("voice", |n| n == "pilot-try").is_empty();
-        let mut ask_visor = vr_link.step(&headset, &settings, c.vr == "off", || draw::boxed(&fonts, "SC Edge: the HUD sits here", false, 3.0), || visor_sample(&fonts, &settings, last_accent, headset.drawn_size())());
+        let asked_vr = vr_link.step(&headset, &settings, c.vr == "off", || draw::boxed(&fonts, "SC Edge: the HUD sits here", false, 3.0), || visor_sample(&fonts, &settings, last_accent, headset.drawn_size())());
+        let (mut ask_visor, mut ask_eyes) = (asked_vr.edit, asked_vr.eye_check);
         const HAPTICS: [&str; 8] = ["stop", "weapon", "gun", "ship", "maker", "feet", "learn_start", "learn_stop"];
         for command in settings.take("haptics", |n| HAPTICS.contains(&n) || demo::SCENES.iter().any(|s| s.name == n)) {
             let now = start.elapsed().as_secs_f64();
@@ -1085,7 +1092,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             keyboard.dismiss();
         }
         // It comes up once the keys that opened chat are let go.
-        let wanted_keyboard = !mapper.off && (held_l1 || (typing_chat && (keyboard.open || seen.buttons == 0)));
+        let wanted_keyboard = !mapper.off && visor_edit.is_none() && (held_l1 || (typing_chat && (keyboard.open || seen.buttons == 0)));
         let was_open = keyboard.open;
         let typed_keys = keyboard.step(t, &seen, wanted_keyboard);
         if keyboard.open && !was_open && better.is_none() {
@@ -1122,21 +1129,37 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         if entered && typed_keys.is_empty() {
             (typing_chat, entered) = (false, false);
         }
+        // A trigger still held as the keyboard goes is not for the game.
+        if was_open && !keyboard.open {
+            mapper.let_go_first();
+        }
         // The visor being set up has the pad to itself too, for as long as it takes.
-        if let Some((edit, at)) = &mut visor_edit {
+        if let Some((edit, at, read)) = &mut visor_edit {
+            if *read != settings.revision() {
+                edit.follow(headset::from_settings::visor(&settings));
+                *read = settings.revision();
+            }
             let turn = edit.step((t - std::mem::replace(at, t)).clamp(0.0, 0.1) as f32, &seen);
             if turn.tick {
                 engine.tick(t);
             }
             if turn.save {
-                if let Err(e) = headset::from_settings::save(&settings, &edit.now) {
-                    notes.say(&format!("The visor could not be saved: {e}"));
-                }
+                edit.save(|old, new| {
+                    if let Err(e) = headset::from_settings::save(&settings, old, new) {
+                        notes.say(&format!("The visor could not be saved: {e}"));
+                    }
+                    headset::from_settings::visor(&settings)
+                });
+            }
+            // Set up and found good, it is there from now on.
+            if turn.kept && !settings.flag("vr.visor") {
+                let _ = settings.set("vr", "visor", None, Some(true.into()));
             }
             if turn.done || !headset.seen() {
                 headset.edit(None);
                 visor_edit = None;
                 kept = seen.buttons;
+                mapper.let_go_first();
                 notes.say("The visor is set up.");
             } else {
                 let (title, which, how, keys) = edit.words();
@@ -1246,6 +1269,10 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
                     ask_visor = true;
                     mapper.menu = None;
                 }
+                "eye-check" => {
+                    ask_eyes = true;
+                    mapper.menu = None;
+                }
                 "hud-design" | "hud-detail" => {
                     let designs: Vec<&str> = draw::DESIGNS.iter().map(|d| d.0).collect();
                     // A situation with a design of its own: that one is changed.
@@ -1275,10 +1302,28 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
                 _ => {}
             }
         }
+        let note = |title: &str, lines: &[String]| draw::visor::note(&draw::live::Look { fonts: fonts.clone(), accent: last_accent, finish: Default::default(), scale: 1.0 }, title, lines);
+        if ask_eyes && visor_edit.is_none() {
+            if headset.in_steamvr() {
+                notes.say("The eye check begins.");
+                headset.check(note("Eye check", &["Look at each dot until it has gone, and keep your head still.".to_owned(), "It takes 11 seconds.".to_owned()]), last_accent);
+            } else {
+                notes.say("The eye check needs the headset on and running in SteamVR.");
+            }
+        }
+        if let Some(found) = headset.found() {
+            match headset::from_settings::checked(&settings, &found) {
+                Ok((good, lines)) => {
+                    notes.say(&format!("Eye check: {}", lines.join(" ")));
+                    headset.told(note(if good { "Eye check done" } else { "Eye check: not this time" }, &lines));
+                }
+                Err(e) => notes.say(&format!("What the eye check found could not be saved: {e}")),
+            }
+        }
         if ask_visor && visor_edit.is_none() {
             if headset.seen() {
                 notes.say("The visor is being set up with the controller.");
-                visor_edit = Some((headset::edit::Edit::new(headset::from_settings::visor(&settings)), t));
+                visor_edit = Some((headset::edit::Edit::new(headset::from_settings::visor(&settings)), t, settings.revision()));
                 let (h, make) = (headset.clone(), visor_sample(&fonts, &settings, last_accent, headset.drawn_size()));
                 std::thread::spawn(move || h.fill(make()));
             } else {
@@ -1740,14 +1785,14 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             // In the headset only for as long as it takes to read.
             if (news || hidden || chat_hidden) && headset.wanted() {
                 let secs = if answers.is_empty() { 30 } else { settings.number("helper.stays") as u64 };
-                headset.talk(picture(1.25 * fonts.look.scale(), false), secs);
+                headset.talk(picture(1.25 * fonts.look.scale() * headset.drawn_size(), false), secs);
             }
         }
         // Boxes in the headset are drawn at its own scale, whatever the screen is.
         let on_visor = { let v = headset.visor(); if v.on { v.size } else { 1.0 } };
         // While the sticks change its size, the parts stay as they are drawn and are only stretched.
         if visor_edit.is_none() {
-            headset.drawn(on_visor);
+            headset.drawn(on_visor * headset.sharper());
         }
         let vr_scale = 1.25 * fonts.look.scale() * headset.drawn_size();
         let boxes = (alert, pressed, editing);

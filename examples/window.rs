@@ -10,7 +10,7 @@ fn main() {
     look::set_up(&user).unwrap();
     let s = Settings::open(&home::pages(&dir), &user.join("settings"), |e| println!("{e}"));
     let parts: Vec<_> = sc_edge::headset::visor::SPOTS.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
-    s.publish("vr", json!({ "seen": true, "parts": parts }));
+    s.publish("vr", json!({ "steamvr": sc_edge::headset::steam_shows(), "seen": true, "parts": parts, "eyes": "working", "live": true, "game": sc_edge::headset::gaze::for_the_game([2.0, -1.0]) }));
     s.publish("general", json!({ "line": "Preview without the game" }));
     let home = Home { program: dir, user };
     let (path, file) = home.new_log().unwrap();

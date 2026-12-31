@@ -20,6 +20,8 @@ const LEFT_ALONE: f32 = 90.0;
 pub struct Edit {
     was: Set,
     pub now: Set,
+    /// How the settings page has it. What is changed there meanwhile is taken over, and saving touches nothing else.
+    page: Set,
     pub at: usize,
     held: u32,
     /// Something was moved and not yet saved.
@@ -33,6 +35,8 @@ pub struct Turn {
     /// The sticks are at rest after a change: it can be saved.
     pub save: bool,
     pub done: bool,
+    /// You said yourself that it is good so.
+    pub kept: bool,
     /// A button did something: a tick in your hands.
     pub tick: bool,
 }
@@ -46,7 +50,41 @@ fn stick(v: u8) -> f32 {
 impl Edit {
     /// Buttons still held from opening it count only once let go and pressed again.
     pub fn new(set: Set) -> Edit {
-        Edit { was: set, now: set, at: WHOLE, held: u32::MAX, fresh: false, idle: 0.0 }
+        Edit { was: set, now: set, page: set, at: WHOLE, held: u32::MAX, fresh: false, idle: 0.0 }
+    }
+
+    /// Takes over what was changed on the page since.
+    pub fn follow(&mut self, page: Set) {
+        macro_rules! take {
+            ($($of:tt)*) => {
+                if page.$($of)* != self.page.$($of)* {
+                    self.now.$($of)* = page.$($of)*;
+                    self.was.$($of)* = page.$($of)*;
+                }
+            };
+        }
+        take!(on);
+        take!(plain);
+        take!(wide);
+        take!(tall);
+        take!(curve);
+        take!(up);
+        take!(side);
+        take!(far);
+        take!(size);
+        take!(near[0]);
+        take!(near[1]);
+        take!(rim);
+        take!(lines);
+        for n in 0..SPOTS.len() {
+            take!(spots[n]);
+        }
+        self.page = page;
+    }
+
+    /// Hands what was changed here to `save`, as how the page has it and how it is to be, and takes the page as it is then.
+    pub fn save(&mut self, save: impl FnOnce(&Set, &Set) -> Set) {
+        self.page = save(&self.page, &self.now);
     }
 
     pub fn spot(&self) -> Option<usize> {
@@ -67,10 +105,10 @@ impl Edit {
             // As it was before.
             let changed = self.now != self.was;
             self.now = self.was;
-            return Turn { save: changed, done: true, tick: true };
+            return Turn { save: changed, done: true, kept: false, tick: true };
         }
         if hit(&["cross"]) || self.idle > LEFT_ALONE {
-            return Turn { save: std::mem::take(&mut self.fresh), done: true, tick: hit(&["cross"]) };
+            return Turn { save: std::mem::take(&mut self.fresh), done: true, kept: hit(&["cross"]), tick: hit(&["cross"]) };
         }
         for (names, by) in [(["right", "r1"], 1), (["left", "l1"], ALL - 1)] {
             if hit(&names) {
@@ -216,8 +254,29 @@ mod tests {
         e.step(0.01, &pad(&["square"], REST));
         assert!(!e.now.spots[crate::headset::visor::RIGHT].on);
         // Back as it was before all of it.
-        assert_eq!(e.step(0.01, &pad(&["circle"], REST)), Turn { save: true, done: true, tick: true });
+        assert_eq!(e.step(0.01, &pad(&["circle"], REST)), Turn { save: true, done: true, kept: false, tick: true });
         assert_eq!(e.now, Set::default());
+    }
+
+    #[test]
+    fn what_the_page_changes_meanwhile_stays() {
+        let first = Set::default();
+        let mut e = Edit::new(first);
+        e.step(0.01, &pad(&[], REST));
+        (0..50).for_each(|_| { e.step(0.01, &pad(&[], [255, 128, 128, 128])); });
+        // A slider moved on the page at the same time, and a part of it.
+        let mut page = Set { size: 1.8, ..first };
+        page.spots[3].across = 7.0;
+        e.follow(page);
+        assert!(e.now.size == 1.8 && e.now.spots[3].across == 7.0 && e.now.side > 5.0);
+        assert!(e.step(0.01, &pad(&[], REST)).save);
+        e.save(|old, new| {
+            assert_eq!((old.size, new.size, old.side), (1.8, 1.8, 0.0), "only the stick's part differs");
+            *new
+        });
+        // Taken back, what the page did still stays.
+        assert!(e.step(0.01, &pad(&["circle"], REST)).save);
+        assert!(e.now.side == 0.0 && e.now.size == 1.8 && e.now.spots[3].across == 7.0);
     }
 
     #[test]

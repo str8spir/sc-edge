@@ -1,6 +1,7 @@
 id = "vr"
 title = "VR"
 order = 40
+custom = "vr.js"
 
 [[section]]
 title = "Helmet visor"
@@ -139,6 +140,123 @@ min = -25
 max = 25
 step = 1
 unit = "°"
+
+[[section]]
+title = "Eye tracking"
+help = "For a headset that tracks your eyes and tells SteamVR where you look. Look at a part of the visor for a moment: it grows, comes nearer to the middle and clears up, and goes back once you look away."
+
+[[section.control]]
+key = "gaze"
+type = "toggle"
+label = "Enlarge what you look at"
+help = "The test shows examples for 30 seconds, with a ring where you look. Without a gaze it plays by itself."
+default = false
+test = "gaze"
+
+[[section.control]]
+key = "eye-check"
+type = "button"
+label = "Eye check"
+help = "Put the headset on first. You look at a few dots, and SC Edge finds out how far off your gaze is and makes up for it. It also gives you the two values for the game's own eye cursor. Also in the pad menu: Mute + touchpad, visor: eye check."
+
+[[section.control]]
+key = "gaze_parts"
+type = "choice"
+label = "Which parts"
+default = "sides"
+options = ["sides", "all"]
+hints = { sides = "Only what stands on the left and right.", all = "The middle and the warnings too." }
+
+[[section.control]]
+key = "gaze_after"
+type = "slider"
+label = "How long you look at it first"
+default = 0.5
+min = 0.1
+max = 2.0
+step = 0.1
+unit = "s"
+
+[[section.control]]
+key = "gaze_times"
+type = "slider"
+label = "How large it gets"
+default = 135
+min = 100
+max = 200
+step = 5
+unit = "%"
+
+[[section.control]]
+key = "gaze_in"
+type = "slider"
+label = "How far it comes to the middle"
+default = 5
+min = 0
+max = 25
+step = 1
+unit = "°"
+
+[[section.control]]
+key = "gaze_clear"
+type = "slider"
+label = "How much clearer it gets"
+help = "Its text gets denser, a dark plate comes behind it, and the rest steps back a little."
+default = 60
+min = 0
+max = 100
+step = 5
+unit = "%"
+
+[[section.control]]
+key = "gaze_ring"
+type = "toggle"
+label = "Show a ring where you look"
+default = false
+
+[[section]]
+title = "Eye tracking: put right"
+help = "The eye check sets these. Move them by hand if the ring is not where you look."
+
+[[section.control]]
+key = "gaze_across"
+type = "slider"
+label = "Left or right"
+default = 0.0
+min = -10.0
+max = 10.0
+step = 0.1
+unit = "°"
+
+[[section.control]]
+key = "gaze_up"
+type = "slider"
+label = "Down or up"
+default = 0.0
+min = -10.0
+max = 10.0
+step = 0.1
+unit = "°"
+
+[[section.control]]
+key = "gaze_wide"
+type = "slider"
+label = "Reach to the sides"
+default = 100
+min = 50
+max = 200
+step = 1
+unit = "%"
+
+[[section.control]]
+key = "gaze_tall"
+type = "slider"
+label = "Reach up and down"
+default = 100
+min = 50
+max = 200
+step = 1
+unit = "%"
 
 [[section]]
 title = "SteamVR"

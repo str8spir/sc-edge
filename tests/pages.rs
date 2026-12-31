@@ -103,7 +103,7 @@ fn defaults_fit_and_what_a_control_names_exists() {
         assert!(fits, "{id}: {:?} is no value of its own {}", c.default, c.kind);
         assert!(c.base.is_empty() || code.contains(&format!("(\"{}\", ", c.base)), "{id}: nothing sets its base {}", c.base);
         let idea = id.starts_with("ideas.") && (sc_edge::extras::shows::NAMES.contains(&c.test.as_str()) || sc_edge::tricks::TRIES.contains(&c.test.as_str()));
-        let scene = idea || id == "vr.visor" && c.test == "visor" || c.test == "feet" || sc_edge::demo::SCENES.iter().any(|s| s.name == c.test);
+        let scene = idea || matches!((id.as_str(), c.test.as_str()), ("vr.visor", "visor") | ("vr.gaze", "gaze")) || c.test == "feet" || sc_edge::demo::SCENES.iter().any(|s| s.name == c.test);
         assert!(c.test.is_empty() || scene, "{id}: no scene is called {}", c.test);
     }
     for t in pages().iter().flat_map(|p| &p.table) {

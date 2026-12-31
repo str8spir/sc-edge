@@ -371,6 +371,46 @@ pub fn frame(w: usize, h: usize, c: [u8; 3]) -> Picture {
     cv.pic
 }
 
+/// A dark plate with round corners and a soft edge behind what you look at. Small: it is stretched to its size.
+pub fn plate(w: usize, h: usize) -> Picture {
+    let (w, h) = (w.max(4), h.max(4));
+    let (fw, fh) = (w as f32, h as f32);
+    let round = (fw.min(fh) / 2.0).min(16.0);
+    let soft = round.min(10.0);
+    let rgba = (0..w * h).flat_map(|n| {
+        let (x, y) = ((n % w) as f32 + 0.5 - fw / 2.0, (n / w) as f32 + 0.5 - fh / 2.0);
+        let (ax, ay) = (x.abs() - (fw / 2.0 - round), y.abs() - (fh / 2.0 - round));
+        // How far inside its edge.
+        let inside = round - ax.max(0.0).hypot(ay.max(0.0)) - ax.max(ay).min(0.0);
+        let k = (inside / soft).clamp(0.0, 1.0);
+        [DEEP[0], DEEP[1], DEEP[2], (215.0 * k * k * (3.0 - 2.0 * k)) as u8]
+    });
+    Picture { w, h, rgba: rgba.collect() }
+}
+
+/// Where you look.
+pub fn ring(c: [u8; 3], scale: f32) -> Picture {
+    let d = 44.0 * scale;
+    let mut cv = Canvas::new(d as usize, d as usize, 1.0);
+    cv.round([4.0, 4.0, d - 8.0, d - 8.0], d / 2.0 - 4.0, d / 2.0 - 4.0, [0; 3], 150, Some(6.0));
+    cv.round([5.0, 5.0, d - 10.0, d - 10.0], d / 2.0 - 5.0, d / 2.0 - 5.0, c, 230, Some(3.0));
+    cv.pic
+}
+
+/// A dot to look at, with a ring that closes in on it as its time runs out.
+pub fn target(left: f32) -> Picture {
+    let (d, mid) = (120.0f32, 60.0f32);
+    let mut cv = Canvas::new(d as usize, d as usize, 1.0);
+    let mut circle = |r: f32, c: [u8; 3], a: u8, line: Option<f32>| cv.round([mid - r, mid - r, 2.0 * r, 2.0 * r], r, r, c, a, line);
+    circle(16.0, [0; 3], 210, None);
+    circle(12.0, WHITE, 255, None);
+    circle(4.0, [230, 40, 40], 255, None);
+    let r = 18.0 + 36.0 * left.clamp(0.0, 1.0);
+    circle(r + 1.0, [0; 3], 130, Some(6.0));
+    circle(r, WHITE, 235, Some(3.0));
+    cv.pic
+}
+
 /// A button by its bits, or a stick by its name.
 pub enum With {
     Button(u32),
@@ -402,6 +442,40 @@ pub fn words(look: &Look, title: &str, which: &str, how: &str, keys: &[(With, &s
             }
         };
         cv.text(&f.text, end + 10.0, mid + 7.0, what, 20.0, WHITE);
+    }
+    cv.pic
+}
+
+/// A few lines to read in the middle of the view. What the game's console takes is set apart.
+pub fn note(look: &Look, title: &str, lines: &[String]) -> Picture {
+    let f = &look.fonts;
+    let wide = 820.0f32;
+    let mut rows: Vec<(String, bool)> = Vec::new();
+    for l in lines {
+        let typed = l.starts_with("r_");
+        let mut row = String::new();
+        for word in l.split(' ') {
+            let longer = if row.is_empty() { word.to_owned() } else { format!("{row} {word}") };
+            if width(&f.text, &longer, 24.0) > wide - 60.0 && !row.is_empty() {
+                rows.push((std::mem::replace(&mut row, word.to_owned()), typed));
+            } else {
+                row = longer;
+            }
+        }
+        rows.push((row, typed));
+    }
+    let h = 92.0 + rows.len() as f32 * 36.0;
+    let mut cv = Canvas::new(wide as usize, h as usize, 1.0);
+    cv.round([0.0, 0.0, wide, h], 20.0, 20.0, [DEEP[0], DEEP[1], DEEP[2]], 235, None);
+    cv.round([1.0, 1.0, wide - 2.0, h - 2.0], 20.0, 20.0, look.accent, 150, Some(1.6));
+    cv.text(&f.bold, 30.0, 48.0, title, 32.0, WHITE);
+    for (n, (row, typed)) in rows.iter().enumerate() {
+        let y = 92.0 + n as f32 * 36.0;
+        if *typed {
+            cv.text(&f.bold, 30.0, y, row, 24.0, look.accent);
+        } else {
+            cv.text(&f.text, 30.0, y, row, 24.0, WHITE);
+        }
     }
     cv.pic
 }

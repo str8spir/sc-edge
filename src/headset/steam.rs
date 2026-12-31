@@ -1,7 +1,7 @@
 //! The HUD as a SteamVR overlay: a picture SteamVR lays over whatever runs in it.
 //! Nothing goes into the game. It needs the game to run through SteamVR, and openvr_api.dll beside the app.
 
-use super::{stage::Next, texture::Textures, visor, Headset, Options};
+use super::{gaze::{both, Eye}, stage::Next, texture::Textures, visor, Headset, Options};
 use std::ffi::{c_char, c_void, CStr};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
@@ -30,6 +30,10 @@ const TEXTURE: usize = 61;
 const RAW: usize = 63;
 // In IVRSystem_026's table: the graphics card the headset hangs on.
 const CARD: usize = 8;
+// There too: how far each eye sees, how its screen is turned, and where in its picture it looks.
+const REACH: usize = 2;
+const TURN: usize = 5;
+const GAZE: usize = 35;
 
 const APP_OVERLAY: i32 = 2;
 const APP_BACKGROUND: i32 = 3;
@@ -75,22 +79,33 @@ unsafe fn card(api: &Api) -> Option<u32> {
     u32::try_from(n).ok()
 }
 
+/// openvr_capi.h's HmdMatrix34_t.
+#[repr(C)]
+struct Turn([f32; 12]);
+
+/// Both eyes as the headset has them now. They change as you set the distance between its lenses.
+unsafe fn eyes(system: *const usize) -> [Eye; 2] {
+    [0, 1].map(|n| {
+        let [mut left, mut right, mut top, mut bottom] = [0.0f32; 4];
+        call!(system, REACH, fn(i32, *mut f32, *mut f32, *mut f32, *mut f32) -> (), n, &mut left, &mut right, &mut top, &mut bottom);
+        Eye { reach: [left, right, top, bottom], turn: call!(system, TURN, fn(i32) -> Turn, n).0 }
+    })
+}
+
+/// Where you look, in degrees to the right and up, if the headset tracks your eyes.
+unsafe fn gaze(system: *const usize, eyes: &[Eye; 2]) -> Option<[f32; 2]> {
+    let mut at = [[0.0f32; 2]; 2];
+    let [left, right] = &mut at;
+    let there = call!(system, GAZE, fn(*mut [f32; 2], *mut [f32; 2]) -> u8, left, right) != 0;
+    there.then(|| both(eyes, at))
+}
+
 /// Where the overlay goes, as SteamVR takes it: three rows of a turn and a shift, seen from the head.
 /// It leans back to face the eyes, and grows upwards, so the strip stays put when a box comes up over it.
 fn pose(o: Options, above: f32) -> [f32; 12] {
     let lean = (o.below / o.distance).atan();
     let (s, c) = lean.sin_cos();
     [1.0, 0.0, 0.0, 0.0, 0.0, c, s, -o.below + c * above, 0.0, -s, c, -o.distance - s * above]
-}
-
-/// The visor goes around you at one distance, tipped about your eyes.
-fn around(o: Options) -> [f32; 12] {
-    let v = o.visor;
-    let (s, c) = (-v.up.to_radians()).sin_cos();
-    let (t, k) = (-v.side.to_radians()).sin_cos();
-    // First tipped, then turned to the side; the middle of it lies that far along where it looks.
-    let (x, z) = (t * c, k * c);
-    [k, -t * s, x, -x * v.far, 0.0, c, s, -s * v.far, -t, -k * s, z, -z * v.far]
 }
 
 /// One stay in SteamVR, until it closes, fails or is switched off.
@@ -119,6 +134,10 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
     let mut size = (1.0f32, 0usize, 0usize, 1usize, false);
     let mut sent = Instant::now();
     let mut told = false;
+    let system = (api.interface)(c"FnTable:IVRSystem_026".as_ptr(), &mut error);
+    let system = if error == 0 { system } else { std::ptr::null() };
+    let mut lenses: Option<([Eye; 2], Instant)> = None;
+    let mut told_eyes: Vec<&str> = Vec::new();
     let mut textures = match Textures::new(card(api)) {
         Ok(t) => Some(t),
         Err(e) => {
@@ -135,8 +154,26 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
                 return Ok(());
             }
         }
+        let wants_eyes = headset.lock().stage.wants_eyes();
+        let looks = if wants_eyes && !system.is_null() {
+            let lenses = lenses.take_if(|l| l.1.elapsed() < Duration::from_secs(2)).unwrap_or_else(|| (eyes(system), Instant::now()));
+            let at = gaze(system, &lenses.0);
+            (at, Some(lenses))
+        } else {
+            (None, None)
+        };
+        lenses = looks.1;
         let (options, new): (Options, Option<Next>) = {
             let mut s = headset.lock();
+            if wants_eyes {
+                s.stage.eyes(looks.0);
+                let word = s.stage.seen().word();
+                // Each once: it comes and goes with the headset on your head.
+                if !told_eyes.contains(&word) {
+                    told_eyes.push(word);
+                    say(&format!("Headset: eye tracking: {word}."));
+                }
+            }
             let options = Options { visor: s.stage.now(), ..s.options };
             let n = s.stage.version(Instant::now());
             // Not more than thirty pictures a second.
@@ -154,6 +191,7 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
         let mut picture = None;
         // The headset itself bends the visor; the picture is only a little taller at its sides.
         if let Some(f) = new.map(|n| n.frame(|v| 0.05 + 0.12 * (1.0 - v.curve))) {
+            headset.lock().stage.placed(f.places);
             match f.picture {
                 Some(p) => {
                     size = (f.full, p.w, p.h, f.base, f.visor);
@@ -170,7 +208,7 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
         let above = (h as f32 - if base == 0 { h } else { base } as f32) * metre / 2.0;
         let now = if wraps {
             let (wide, curve) = visor::size(&options.visor);
-            (around(options), wide, curve)
+            (visor::around(&options.visor), wide, curve)
         } else {
             (pose(options, above), w.max(1) as f32 * metre, 0.0)
         };

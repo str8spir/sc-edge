@@ -66,6 +66,7 @@ pub const OPTIONS: &[Row] = &[
     own("hide HUD", "hud"),
     own("clear cards", "clear"),
     own("visor: move parts", "visor-edit"),
+    own("visor: eye check", "eye-check"),
     own("reset buttons", "reset"),
 ];
 
@@ -84,7 +85,7 @@ impl Menu {
             Kind::Ship => SHIP,
             Kind::Options => OPTIONS,
         };
-        all.iter().filter(|r| if r.act == "visor-edit" { self.vr } else { r.act != "none" || direct.contains(r.cmd) }).copied().collect()
+        all.iter().filter(|r| if matches!(r.act, "visor-edit" | "eye-check") { self.vr } else { r.act != "none" || direct.contains(r.cmd) }).copied().collect()
     }
 
     pub fn title(&self) -> &'static str {

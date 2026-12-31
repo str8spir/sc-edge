@@ -1,6 +1,22 @@
 # Changelog
 
 ```
+NEW IN 0.32.0
+Eye tracking, for headsets that tell SteamVR where you look (page VR, section "Eye tracking")
+- Look at a part of the visor for a moment and it grows, comes nearer to the middle and clears up; it goes back once
+  you look away. Off by default. You set how long you look first, how large it gets, how far it comes in, how much
+  clearer it is, and whether it is only the sides or everything.
+- The Test button shows it with examples for 30 seconds, with a ring where you look. Without a gaze it plays by itself.
+- The eye check: a few dots to look at in the headset. SC Edge finds how far off your gaze is and makes up for it, and
+  gives you the two values for the game's own eye cursor. On the page and in the pad menu (Mute + touchpad).
+- The page says when the gaze stands still, which SteamVR itself does not.
+
+NEW IN 0.31.1
+Setting the visor up with the controller, after a code review
+- A trigger still held as you finish does nothing in the game, and L1 no longer opens the keyboard meanwhile.
+- A slider you move on the page at the same time counts at once, and is not put back.
+- Cross switches the visor on, should it have been off. A visor from an older build is brought over once, not at every start.
+
 NEW IN 0.31.0
 The helmet visor (page VR), after its first evening in a headset
 - Set it up while you look at it: the button "Set it up in the headset", or in the pad menu (Mute + touchpad) "visor: move

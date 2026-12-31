@@ -157,7 +157,8 @@ function field(c, value, send, was) {
 }
 
 const sent = (page, c) => {
-  if (c.key !== "visor-edit") toast(`${c.label}: sent to the app.`);
+  if (c.key === "eye-check") toast(state.status.vr?.steamvr?.startsWith("showing") ? "Put the headset on and look at each dot until it has gone." : "SteamVR does not show the HUD yet. Start it with the headset first.", state.status.vr?.steamvr?.startsWith("showing") ? undefined : "bad");
+  else if (c.key !== "visor-edit") toast(`${c.label}: sent to the app.`);
   else if (state.status.vr?.seen) toast("Put the headset on: the sticks move the visor now, and Cross keeps it.");
   else toast("Nothing shows the HUD yet. Start SteamVR first, or open its tab in OpenKneeboard.", "bad");
 };

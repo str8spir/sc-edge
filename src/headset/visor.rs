@@ -1,6 +1,7 @@
 //! The HUD of the helmet's visor: everything the app shows, spread along the edges of one wide picture that wraps
 //! around you, with its middle left free. It comes down with the helmet, starts up, and goes with it again.
 
+use super::gaze::{Looked, Places};
 use super::stage::Boxes;
 use crate::draw::{self, visor as looks, Picture};
 use crate::extras::stage as extra;
@@ -204,6 +205,7 @@ impl Paper {
         if after <= 0.0 || self.level * level <= 0.004 || p.w == 0 || p.h == 0 {
             return;
         }
+        // More than 1 makes what is thin on it stand out.
         let level = self.level * level * (after / 40.0).min(1.0);
         let light = (1.0 - after / 420.0).clamp(0.0, 1.0) * 0.6;
         let k = (level * 256.0) as u32;
@@ -239,7 +241,7 @@ impl Paper {
                 if c[3] < 256 {
                     continue;
                 }
-                let alpha = (c[3] >> 8) * k >> 8;
+                let alpha = ((c[3] >> 8) * k >> 8).min(255);
                 if alpha == 0 {
                     continue;
                 }
@@ -257,7 +259,14 @@ impl Paper {
     }
 
     /// `k` is how much larger or smaller than it was drawn. Says where it went: left, top, width, height.
-    fn put(&mut self, p: &Picture, (x, y): (f32, Edge), k: f32, level: f32) -> [f32; 4] {
+    fn put(&mut self, p: &Picture, at: (f32, Edge), k: f32, level: f32) -> [f32; 4] {
+        let [left, top, w, h] = self.place(p, at, k);
+        self.lay(p, (left as i32, top), (w, h), level);
+        [left, top, w, h]
+    }
+
+    /// Where it would go.
+    fn place(&self, p: &Picture, (x, y): (f32, Edge), k: f32) -> [f32; 4] {
         let (w, h) = (p.w as f32 * k, p.h as f32 * k);
         let left = x * self.w as f32 - w / 2.0;
         let top = match y {
@@ -268,7 +277,6 @@ impl Paper {
         // Never moved out of sight.
         let left = (left as i32).clamp(0, (self.w as f32 - w).max(0.0) as i32);
         let top = top.clamp(0.0, (self.h as f32 - h).max(0.0));
-        self.lay(p, (left, top), (w, h), level);
         [left as f32, top, w, h]
     }
 
@@ -297,11 +305,16 @@ struct Table<'a> {
     /// The part being moved, and where all of it is.
     marked: Option<usize>,
     around: Option<[f32; 4]>,
+    /// The parts you look at, and where every part went.
+    looked: &'a Looked,
+    places: Places,
+    /// What has grown comes last, over the others: the part, where it goes, how large and by how much it has grown.
+    last: Vec<(&'a Picture, (f32, Edge), f32, usize)>,
 }
 
-impl Table<'_> {
+impl<'a> Table<'a> {
     /// Several below each other from the top, or above each other from the bottom.
-    fn stack(&mut self, x: f32, from: Edge, all: &[(usize, Option<&Picture>)]) {
+    fn stack(&mut self, x: f32, from: Edge, all: &[(usize, Option<&'a Picture>)]) {
         let [aside, ends] = self.set.near.map(|v| 1.0 - v);
         let inward = |v: f32, k: f32| 0.5 + (v - 0.5) * k;
         let (x, mut at) = (inward(x, aside), match from {
@@ -315,20 +328,34 @@ impl Table<'_> {
             if !spot.on && self.marked != Some(n) {
                 continue;
             }
-            let k = self.k * spot.size;
+            let g = self.looked.grown[n];
+            let plain = self.k * spot.size;
+            let k = plain * (1.0 + (self.looked.times - 1.0) * g);
             let up = spot.up * self.per / h;
             let to = match at {
                 Edge::Top(v) => Edge::Top(v - up),
                 Edge::Bottom(v) => Edge::Bottom(v - up),
                 Edge::Middle(v) => Edge::Middle(v - up),
             };
-            // One that is switched off is still to be seen while you are at it.
-            let r = self.paper.put(p, (x + spot.across * self.per / w, to), k, if spot.on { 1.0 } else { 0.35 });
+            let mut x = x + spot.across * self.per / w;
+            if g > 0.0 && (x - 0.5).abs() > 0.08 {
+                // It grows inwards from its outer edge, and comes in a little: out there a lens is at its worst.
+                let by = p.w as f32 * (k - plain) / 2.0 / w + self.looked.inward * g * self.per / w;
+                x += by.min((x - 0.5).abs()) * (0.5 - x).signum();
+            }
+            let r = if g > 0.0 {
+                self.last.push((p, (x, to), k, n));
+                self.paper.place(p, (x, to), k)
+            } else {
+                // One that is switched off is still to be seen while you are at it.
+                self.paper.put(p, (x, to), k, if spot.on { self.others(n) } else { 0.35 })
+            };
+            // Its empty margins are nothing to look at.
+            let f = filled(p);
+            let to_see = [r[0] + r[2] * f[0], r[1] + r[3] * f[1], r[2] * (f[2] - f[0]), r[3] * (f[3] - f[1])];
+            self.places[n] = Some(self.places[n].map_or(to_see, |a| joined(a, to_see)));
             if self.marked == Some(n) {
-                let a = self.around.unwrap_or(r);
-                let (right, low) = ((a[0] + a[2]).max(r[0] + r[2]), (a[1] + a[3]).max(r[1] + r[3]));
-                let (left, top) = (a[0].min(r[0]), a[1].min(r[1]));
-                self.around = Some([left, top, right - left, low - top]);
+                self.around = Some(self.around.map_or(r, |a| joined(a, r)));
             }
             let step = (p.h as f32 * k + 16.0) / h;
             at = match at {
@@ -338,6 +365,52 @@ impl Table<'_> {
             };
         }
     }
+
+    /// How much there is of a part while you look at another one. What warns you stays as it is.
+    fn others(&self, n: usize) -> f32 {
+        let most = self.looked.grown.iter().copied().fold(0.0f32, f32::max);
+        if n == WARNINGS || n == CALL { 1.0 } else { 1.0 - 0.4 * most * self.looked.clear }
+    }
+
+    /// Now what you look at, on a plate that keeps the world behind it out.
+    fn grown(&mut self) {
+        let clear = self.looked.clear;
+        for n in 0..SPOTS.len() {
+            let g = self.looked.grown[n];
+            let Some([x, y, w, h]) = self.places[n].filter(|_| g > 0.0 && clear > 0.0) else { continue };
+            // Drawn small: it is only a soft shade.
+            let (x, y, w, h) = (x - 34.0, y - 26.0, w + 68.0, h + 52.0);
+            let plate = looks::plate((w / 4.0) as usize, (h / 4.0) as usize);
+            self.paper.lay(&plate, (x as i32, y), (w.floor(), h.floor()), g * clear);
+        }
+        for (p, at, k, n) in std::mem::take(&mut self.last) {
+            self.paper.put(p, at, k, 1.0 + 0.7 * clear * self.looked.grown[n]);
+        }
+    }
+}
+
+/// What of a picture there is to see: its left, top, right and bottom, as shares of it.
+fn filled(p: &Picture) -> [f32; 4] {
+    const STEP: usize = 4;
+    let (mut left, mut top, mut right, mut bottom) = (p.w, p.h, 0, 0);
+    for y in (0..p.h).step_by(STEP) {
+        for x in (0..p.w).step_by(STEP) {
+            if p.rgba[(y * p.w + x) * 4 + 3] > 24 {
+                (left, right) = (left.min(x), right.max(x + STEP));
+                (top, bottom) = (top.min(y), bottom.max(y + STEP));
+            }
+        }
+    }
+    if right == 0 {
+        return [0.0, 0.0, 1.0, 1.0];
+    }
+    [left as f32 / p.w as f32, top as f32 / p.h as f32, (right as f32 / p.w as f32).min(1.0), (bottom as f32 / p.h as f32).min(1.0)]
+}
+
+/// The rectangle round two: left, top, width, height.
+fn joined(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    let (left, top) = (a[0].min(b[0]), a[1].min(b[1]));
+    [left, top, (a[0] + a[2]).max(b[0] + b[2]) - left, (a[1] + a[3]).max(b[1] + b[3]) - top]
 }
 
 /// What is being moved, and the words that say how.
@@ -348,8 +421,17 @@ pub struct Moving {
     pub accent: [u8; 3],
 }
 
+/// A dot to look at: where it stands in degrees, and how much of its time is left.
+pub type Dot = ([f32; 2], f32);
+
 /// The whole visor. `bend` is how much the picture itself is bent; `drawn` is the size its parts were drawn for.
 pub fn compose(b: &Boxes, set: &Set, power: Power, bend: f32, moving: Option<&Moving>, drawn: f32) -> Option<Picture> {
+    laid_out(b, set, power, bend, moving, drawn, &Looked::default(), None).map(|p| p.0)
+}
+
+/// The same with what you look at, and where each part went.
+#[allow(clippy::too_many_arguments)]
+pub fn laid_out(b: &Boxes, set: &Set, power: Power, bend: f32, moving: Option<&Moving>, drawn: f32, looked: &Looked, dot: Option<Dot>) -> Option<(Picture, Places)> {
     if power.away() {
         return None;
     }
@@ -381,15 +463,15 @@ pub fn compose(b: &Boxes, set: &Set, power: Power, bend: f32, moving: Option<&Mo
         }
         paper.bend = bend;
     }
-    let mut table = Table { paper, set, per, k, marked, around: None };
+    let x = |n: usize| b.extras[n].as_deref();
+    let talk = b.talk.as_ref().map(|t| draw::live::fit(t, (w as f32 * 0.27 / k.max(0.1)) as usize));
+    let mut table = Table { paper, set, per, k, marked, around: None, looked, places: Places::default(), last: Vec::new() };
     if set.rim {
         table.stack(0.5, Edge::Top(0.010), &[(COMPASS, b.heading.as_deref())]);
     }
     table.paper.line = line;
-    let x = |n: usize| b.extras[n].as_deref();
     table.stack(0.5, Edge::Top(0.085), &[(WARNINGS, x(extra::LAMPS)), (WARNINGS, b.alert.as_deref()), (WARNINGS, x(extra::NAME)), (WARNINGS, x(extra::ARCS))]);
     table.stack(0.165, Edge::Top(0.15), &[(CARDS, x(extra::CARDS))]);
-    let talk = b.talk.as_ref().map(|t| draw::live::fit(t, (w as f32 * 0.27 / k.max(0.1)) as usize));
     table.stack(0.835, Edge::Top(0.15), &[(TALK, talk.as_deref()), (TALK, x(extra::SIDE))]);
     table.stack(0.17, Edge::Bottom(0.90), &[(LEFT, b.parts[draw::LEFT].as_deref()), (CRAFT, b.live[0].as_deref())]);
     table.stack(0.83, Edge::Bottom(0.90), &[(RIGHT, b.parts[draw::RIGHT].as_deref()), (HEIGHT, b.live[1].as_deref())]);
@@ -406,7 +488,8 @@ pub fn compose(b: &Boxes, set: &Set, power: Power, bend: f32, moving: Option<&Mo
     if moving.is_none() || marked == Some(CALL) {
         table.stack(0.5, Edge::Middle(0.33), &[(CALL, b.live[2].as_deref())]);
     }
-    let around = table.around;
+    table.grown();
+    let (around, places) = (table.around, table.places);
     let mut paper = table.paper;
     if power.on && t < COMES {
         paper.line = f32::MAX;
@@ -426,7 +509,51 @@ pub fn compose(b: &Boxes, set: &Set, power: Power, bend: f32, moving: Option<&Mo
         }
         paper.put(&m.words, (0.5, Edge::Middle(0.47)), per / PER, 1.0);
     }
-    Some(Picture { w, h, rgba: paper.rgba })
+    let marks = looked.ring.map(|at| (at, looks::ring([255, 255, 255], 1.0))).into_iter().chain(dot.map(|(at, left)| (point_at(set, at), looks::target(left))));
+    for ([x, y], p) in marks {
+        paper.line = f32::MAX;
+        paper.put(&p, (x / w as f32, Edge::Middle(y / high)), per / PER, 1.0);
+    }
+    Some((Picture { w, h, rgba: paper.rgba }, places))
+}
+
+/// Where SteamVR gets the visor from your head: it goes around you at one distance, tipped about your eyes. Three rows
+/// of a turn and a shift.
+pub fn around(v: &Set) -> [f32; 12] {
+    let (s, c) = (-v.up.to_radians()).sin_cos();
+    let (t, k) = (-v.side.to_radians()).sin_cos();
+    // First tipped, then turned to the side; the middle of it lies that far along where it looks.
+    let (x, z) = (t * c, k * c);
+    [k, -t * s, x, -x * v.far, 0.0, c, s, -s * v.far, -t, -k * s, z, -z * v.far]
+}
+
+/// In which direction you see a point of the picture: degrees to the right and up.
+pub fn seen_at(set: &Set, [x, y]: [f32; 2]) -> [f32; 2] {
+    let (w, h, _) = set.points();
+    let (wide, curve) = size(set);
+    let (along, up) = ((x / w as f32 - 0.5) * wide, (0.5 - y / h as f32) * wide * h as f32 / w as f32);
+    // Bent round an axis that stands as far off as its radius.
+    let (across, near) = if curve > 0.001 {
+        let r = wide / (std::f32::consts::TAU * curve);
+        ((along / r).sin() * r, r * (1.0 - (along / r).cos()))
+    } else {
+        (along, 0.0)
+    };
+    let m = around(set);
+    super::gaze::angles(std::array::from_fn(|n| m[n * 4] * across + m[n * 4 + 1] * up + m[n * 4 + 2] * near + m[n * 4 + 3]))
+}
+
+/// Which point of the picture you see in that direction. It may lie outside.
+pub fn point_at(set: &Set, at: [f32; 2]) -> [f32; 2] {
+    let (w, h, per) = set.points();
+    let mut p = [w as f32 / 2.0, h as f32 / 2.0];
+    // Each step goes most of the way that is left.
+    for _ in 0..24 {
+        let now = seen_at(set, p);
+        p = [p[0] + (at[0] - now[0]) * per * 0.8, p[1] - (at[1] - now[1]) * per * 0.8];
+        p = [p[0].clamp(-(w as f32), 2.0 * w as f32), p[1].clamp(-(h as f32), 2.0 * h as f32)];
+    }
+    p
 }
 
 /// How large it is and how round, that far away: its width, and SteamVR's measure of the curve.
@@ -499,6 +626,64 @@ mod tests {
         assert!(half.0 + 40 < full.0 && half.1 < full.1 - 60, "{full:?} {half:?}");
         assert!(look(there(false, GOES)).is_none());
         assert_eq!(look(there(true, 0.3)).unwrap().1, 0, "not before the line has passed");
+    }
+
+    #[test]
+    fn a_point_and_the_direction_you_see_it_in_go_together() {
+        for (wide, curve, side, up) in [(95.0, 0.8, 0.0, 0.0), (70.0, 1.0, 0.0, -7.0), (120.0, 0.5, 6.0, 4.0), (90.0, 0.0, -5.0, 0.0), (140.0, 1.0, 0.0, 0.0)] {
+            let set = Set { wide, curve, side, up, tall: 60.0, far: 1.5, ..Set::default() };
+            let (w, h, _) = set.points();
+            let (w, h) = (w as f32, h as f32);
+            let mid = seen_at(&set, [w / 2.0, h / 2.0]);
+            assert!((mid[0] - side).abs() < 0.01 && (mid[1] - up).abs() < 0.01, "{mid:?}");
+            for (x, y) in [(0.05, 0.1), (0.2, 0.9), (0.5, 0.3), (0.83, 0.85), (0.97, 0.5)] {
+                let p = [x * w, y * h];
+                let back = point_at(&set, seen_at(&set, p));
+                assert!((back[0] - p[0]).hypot(back[1] - p[1]) < 3.0, "{wide} {curve}: {p:?} {back:?}");
+            }
+        }
+        // At full curve the sides stand at half its width.
+        let set = Set { curve: 1.0, ..Set::default() };
+        let (w, h, _) = set.points();
+        let a = seen_at(&set, [w as f32, h as f32 / 2.0]);
+        assert!((a[0] - 47.5).abs() < 0.1 && a[1].abs() < 0.01, "{a:?}");
+        assert!(seen_at(&set, [w as f32 / 2.0, 0.0])[1] > 20.0, "the top is up");
+    }
+
+    #[test]
+    fn what_you_look_at_is_larger_nearer_and_on_top() {
+        let mut b = Boxes::default();
+        let of = |c: [u8; 3]| Picture { w: 400, h: 100, rgba: [c[0], c[1], c[2], 200].repeat(400 * 100) };
+        let (blue, red) = ([10, 20, 250], [250, 20, 10]);
+        b.parts = [None, Some(of(blue).into()), Some(of(red).into()), None];
+        let set = Set { rim: false, ..Set::default() };
+        let show = |l: &Looked| laid_out(&b, &set, there(true, 9.0), 0.0, None, 1.0, l, None).unwrap();
+        let (before, places) = show(&Looked::default());
+        let (l0, r0) = (found(&before, blue), found(&before, red));
+        assert!((places[RIGHT].unwrap()[0] - r0[0] as f32).abs() < 1.5 && places[CARDS].is_none());
+        let mut looked = Looked { times: 1.5, inward: 5.0, clear: 0.5, ..Looked::default() };
+        looked.grown[RIGHT] = 1.0;
+        let (p, places) = show(&looked);
+        let (l, r) = (found(&p, blue), found(&p, red));
+        assert_eq!(l, l0, "the other one keeps its place");
+        assert_eq!((r[2] - r[0], r[3] - r[1]), (600, 150));
+        assert!((r0[2] as f32 - r[2] as f32 - 120.0).abs() < 3.0 && r[3] == r0[3], "five degrees in from the edge: {r0:?} {r:?}");
+        assert!((places[RIGHT].unwrap()[2] - 600.0).abs() < 1.0);
+        let at = |p: &Picture, r: [usize; 4]| p.rgba[((r[1] + r[3]) / 2 * p.w + (r[0] + r[2]) / 2) * 4 + 3];
+        assert!(at(&p, r) > at(&before, r0) + 30 && at(&p, l) < at(&before, l0), "{} {} {} {}", at(&p, r), at(&before, r0), at(&p, l), at(&before, l0));
+        // Only what there is to see of a picture counts: this one has wide margins.
+        let mut wide = of(red);
+        (0..wide.h).for_each(|y| (0..100).chain(300..400).for_each(|x| wide.rgba[(y * 400 + x) * 4 + 3] = 0));
+        assert_eq!(filled(&wide), [0.25, 0.0, 0.75, 1.0]);
+        assert_eq!(filled(&Picture { w: 8, h: 8, rgba: vec![0; 256] }), [0.0, 0.0, 1.0, 1.0]);
+        // On its way there it is between the two.
+        looked.grown[RIGHT] = 0.5;
+        let half = found(&show(&looked).0, red);
+        assert!(half[2] - half[0] == 500 && half[0] < r0[0] && half[0] > r[0]);
+        // The ring and the dots.
+        let ring = Looked { ring: Some([700.0, 500.0]), ..Looked::default() };
+        let p = laid_out(&b, &set, there(true, 9.0), 0.0, None, 1.0, &ring, Some(([0.0, 0.0], 1.0))).unwrap().0;
+        assert!((680..720).any(|x| p.rgba[(500 * p.w + x) * 4 + 3] > 100) && p.rgba[(p.h / 2 * p.w + p.w / 2) * 4 + 3] > 200);
     }
 
     #[test]

@@ -15,9 +15,9 @@
 
 **[Watch the full video (about 3 minutes, no sound)](docs/video/sc-edge-montage.mp4)** (made before 0.27.3)
 
-**New in 0.31.0, not yet tried on real hardware:** one single program with a Start and a Logs page, start with Windows, a clip recorder, an AI helper and a new way of reading the controller. Since 0.27.3 also: nine HUD designs, a HUD you can take apart, red alert, check lists and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
+**New in 0.32.0, not yet tried on real hardware:** one single program with a Start and a Logs page, start with Windows, a clip recorder, an AI helper and a new way of reading the controller. Since 0.27.3 also: nine HUD designs, a HUD you can take apart, red alert, check lists and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
 
-[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0310) · [Build](#build)
+[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0320) · [Build](#build)
 
 ## The story
 
@@ -144,6 +144,7 @@ One person plays with it on one PC. **(new)** marks what has not been tried in t
 ### Extras (all new, each a switch that is off until you turn it on)
 
 - **Helmet visor for VR:** a HUD that wraps around you like the inside of a helmet, with the middle left free. Set it up in the headset with the controller, with a place and size for each part, and pick from several line designs.
+- **Eye tracking in VR:** on headsets that tell SteamVR where you look, the visor part you look at grows, comes nearer the middle and clears up. Off by default, with a Test button and an eye check that makes up for how far off your gaze is. Not yet tried in a headset.
 - **Cards at the side:** who destroyed your ship, where your gear lies, what helps with an injury, a hauling run sheet, what to switch off to be seen from less far, and more.
 - **Instruments:** quantum jump arcs, a ship hologram, where a hit came from, warning lamps, your heartbeat, frost on the visor and a bobblehead.
 - A HUD that turns over in a fight and cracks where the ship is broken; three more finishes (worn, comic, ink); saved looks you can share.
@@ -281,7 +282,7 @@ The voice files are downloaded when you press their button in the settings: Vosk
 Cross-building from Linux: add `--target x86_64-pc-windows-gnu` (needs `mingw-w64`).
 `cargo run --example preview <existing folder>` draws the HUD pictures without the game.
 
-## How to use it (version 0.31.0)
+## How to use it (version 0.32.0)
 
 ### Before the first start
 

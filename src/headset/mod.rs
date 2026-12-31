@@ -6,6 +6,7 @@
 
 pub mod edit;
 pub mod from_settings;
+pub mod gaze;
 pub mod knee;
 pub mod sample;
 pub mod stage;
@@ -32,11 +33,13 @@ pub struct Options {
     pub width: f32,
     /// The HUD that belongs to the helmet.
     pub visor: visor::Set,
+    /// What your eyes do to it.
+    pub gaze: gaze::Wish,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { steamvr: true, kneeboard: true, port: 51777, distance: 1.0, below: 0.42, width: 0.95, visor: visor::Set::default() }
+        Options { steamvr: true, kneeboard: true, port: 51777, distance: 1.0, below: 0.42, width: 0.95, visor: visor::Set::default(), gaze: gaze::Wish::default() }
     }
 }
 
@@ -49,6 +52,7 @@ impl Options {
         self.below = keep(self.below, -1.0, 1.5, d.below);
         self.width = keep(self.width, 0.2, 3.0, d.width);
         self.visor = self.visor.sane();
+        self.gaze = self.gaze.sane();
         if self.port < 1024 {
             self.port = d.port;
         }
@@ -104,12 +108,45 @@ impl Headset {
         s.options = options.sane();
         let set = s.options.visor;
         s.stage.setup(set);
+        s.stage.wish = s.options.gaze;
     }
 
     /// Whether something shows it right now.
     pub fn seen(&self) -> bool {
         let s = self.lock();
         s.options.steamvr && s.steamvr_state == steam_shows() || s.options.kneeboard && s.kneeboard_at.is_some_and(|t| t.elapsed() < Duration::from_secs(20))
+    }
+
+    /// Whether SteamVR has the HUD now: only there is a gaze to be had.
+    pub fn in_steamvr(&self) -> bool {
+        let s = self.lock();
+        s.options.steamvr && s.steamvr_state == steam_shows()
+    }
+
+    /// How much larger than they show the visor's parts are drawn, so that one is sharp when it grows.
+    pub fn sharper(&self) -> f32 {
+        self.lock().stage.sharper()
+    }
+
+    /// A visor with examples that reacts to your eyes.
+    pub fn try_eyes(&self, secs: u64) {
+        let now = Instant::now();
+        self.lock().stage.try_eyes(now, now + Duration::from_secs(secs));
+    }
+
+    /// Starts the eye check, with the words that say what to do.
+    pub fn check(&self, words: Picture, accent: [u8; 3]) {
+        self.lock().stage.check(Instant::now(), words, accent);
+    }
+
+    /// What it found, once.
+    pub fn found(&self) -> Option<gaze::Found> {
+        self.lock().stage.found()
+    }
+
+    /// The words with what it found.
+    pub fn told(&self, words: Picture) {
+        self.lock().stage.told(Instant::now(), words);
     }
 
     /// While you set the visor up: how it is now, and what is being moved.
