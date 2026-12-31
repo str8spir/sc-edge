@@ -164,7 +164,7 @@ impl Hand {
 }
 
 /// Seconds since 1970 of a line's `<2026-08-04T14:18:04.083Z>`.
-fn stamp(line: &str) -> Option<f64> {
+pub(crate) fn stamp(line: &str) -> Option<f64> {
     let s = line.strip_prefix('<')?;
     let n = |a: usize, b: usize| s.get(a..b)?.parse::<i64>().ok();
     let (y, m, d) = (n(0, 4)?, n(5, 7)?, n(8, 10)?);
@@ -188,13 +188,16 @@ pub struct Tail {
     rest: Vec<u8>,
     looked: Option<Instant>,
     pub hand: Hand,
+    news: crate::news::Reader,
+    /// What was told since somebody last took it.
+    pub told: Vec<crate::news::Heard>,
     /// How late the newest hand line was read, in seconds.
     pub lag: Option<f64>,
 }
 
 impl Tail {
     pub fn new(path: PathBuf) -> Self {
-        Tail { path, file: None, pos: 0, head: Vec::new(), rest: Vec::new(), looked: None, hand: Hand::default(), lag: None }
+        Tail { path, file: None, pos: 0, head: Vec::new(), rest: Vec::new(), looked: None, hand: Hand::default(), news: Default::default(), told: vec![crate::news::Heard { at: 0.0, news: crate::news::News::Afresh }], lag: None }
     }
 
     pub fn path(&self) -> &Path {
@@ -213,6 +216,8 @@ impl Tail {
             self.pos = 0;
             self.rest.clear();
             self.hand = Hand { era: self.hand.era + 1, ..Hand::default() };
+            self.news = Default::default();
+            self.told = vec![crate::news::Heard { at: 0.0, news: crate::news::News::Afresh }];
         }
         self.head = head;
         self.file = Some(new);
@@ -239,6 +244,7 @@ impl Tail {
             for line in lines.split(|&b| b == b'\n') {
                 let line = String::from_utf8_lossy(line);
                 self.hand.line(line.trim_end());
+                self.told.extend(self.news.line(line.trim_end()));
                 if !first && line.contains(HAND) {
                     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
                     self.lag = stamp(&line).map(|t| now - t);

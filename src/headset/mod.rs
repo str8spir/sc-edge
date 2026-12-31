@@ -6,11 +6,13 @@
 
 pub mod from_settings;
 pub mod knee;
+pub mod sample;
 pub mod stage;
 #[cfg(windows)]
 pub mod steam;
 #[cfg(windows)]
 pub mod texture;
+pub mod visor;
 
 use crate::draw::Picture;
 use stage::Stage;
@@ -27,11 +29,13 @@ pub struct Options {
     pub distance: f32,
     pub below: f32,
     pub width: f32,
+    /// The HUD that belongs to the helmet.
+    pub visor: visor::Set,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { steamvr: true, kneeboard: true, port: 51777, distance: 1.0, below: 0.42, width: 0.95 }
+        Options { steamvr: true, kneeboard: true, port: 51777, distance: 1.0, below: 0.42, width: 0.95, visor: visor::Set::default() }
     }
 }
 
@@ -43,6 +47,10 @@ impl Options {
         self.distance = keep(self.distance, 0.4, 4.0, d.distance);
         self.below = keep(self.below, -1.0, 1.5, d.below);
         self.width = keep(self.width, 0.2, 3.0, d.width);
+        let v = visor::Set::default();
+        self.visor.wide = keep(self.visor.wide, 50.0, 140.0, v.wide);
+        self.visor.curve = keep(self.visor.curve, 0.0, 1.0, v.curve);
+        self.visor.up = keep(self.visor.up, -20.0, 20.0, v.up);
         if self.port < 1024 {
             self.port = d.port;
         }
@@ -66,7 +74,7 @@ pub struct Headset(Arc<Mutex<Shared>>);
 impl Headset {
     pub fn new(options: Options) -> Self {
         let h = Headset::default();
-        h.lock().options = options.sane();
+        h.options(options);
         h
     }
 
@@ -87,7 +95,10 @@ impl Headset {
     }
 
     pub fn options(&self, options: Options) {
-        self.lock().options = options.sane();
+        let mut s = self.lock();
+        s.options = options.sane();
+        let set = s.options.visor;
+        s.stage.setup(set);
     }
 
     /// Whether anything would show the HUD: with both ways off nothing needs drawing for it.
@@ -114,9 +125,41 @@ impl Headset {
         self.lock().stage.keys(picture);
     }
 
-    /// The craft, the height and the call to pull up, side by side.
-    pub fn live(&self, picture: Option<Picture>) {
-        self.lock().stage.live(picture);
+    /// The craft, the height and the call to pull up.
+    pub fn live(&self, all: [Option<Picture>; 3]) {
+        self.lock().stage.live(all);
+    }
+
+    /// The HUD's parts, for the visor.
+    pub fn parts(&self, parts: [Option<Picture>; 4]) {
+        self.lock().stage.parts(parts);
+    }
+
+    /// Whether the helmet is on, and not the HUD hidden. True while the visor is the way the HUD is shown now.
+    pub fn helmet(&self, on: bool) -> bool {
+        let mut s = self.lock();
+        s.stage.helmet(on);
+        let v = s.options.visor;
+        v.on && (on || !v.plain) && (s.options.steamvr || s.options.kneeboard)
+    }
+
+    /// The visor's lines, in the colours of now.
+    pub fn rim(&self, rim: crate::draw::visor::Rim) {
+        self.lock().stage.rim(rim);
+    }
+
+    pub fn heading(&self, picture: Option<Picture>) {
+        self.lock().stage.heading(picture);
+    }
+
+    /// A visor to look at without the game.
+    pub fn sample(&self, boxes: stage::Boxes, secs: u64) {
+        self.lock().stage.sample(boxes, Instant::now() + Duration::from_secs(secs));
+    }
+
+    /// One of the cards and instruments, by its number in extras/stage.rs.
+    pub fn extra(&self, n: usize, picture: Option<Picture>) {
+        self.lock().stage.extra(n, picture);
     }
 
     /// A sample for a while, to set the place without the game.

@@ -156,21 +156,23 @@ function field(c, value, send, was) {
   return { box: el("div", { className: "field" }), show: () => {} };
 }
 
-const playing = (test) => () => toast(`Playing on the controller: ${test}. Pull R2 to feel the trigger.`);
+const playing = (test, page) => () => toast(page && !page.startsWith("haptics") && page !== "play" ? "Shown for a few seconds: look at the HUD, and hold the controller." : `Playing on the controller: ${test}. Pull R2 to feel the trigger.`);
 
 /** One setting as a row, which keeps itself up to date. */
 function row(page, c) {
   const id = `${page.id}.${c.key}`;
   const v = () => state.values[id] ?? {};
-  const help = [c.help, c.restart ? "Applies at the next start." : ""].filter(Boolean).join(" ");
+  const hints = c.hints ?? {};
+  const words = () => [c.help, hints[v().value], c.restart ? "Applies at the next start." : ""].filter(Boolean).join(" ");
+  const help = (words() || c.hints) && el("small", {}, words());
   const f = c.type === "button" ? { box: el("div", { className: "field" }, el("button", { onclick: () => app.command(page.id, c.key).then(() => toast(`${c.label}: sent to the app.`)) }, c.label)), show: () => {} }
     : c.type === "note" ? { box: el("div"), show: () => {} }
     : field(c, v().value, (x) => app.set(id, x), v().default);
   const back = el("button", { className: "reset", title: "Back to the default", "aria-label": `Reset ${c.label}`, onclick: () => app.reset(id) }, "Reset");
-  const box = el("div", { className: "row" }, el("div", { className: "name" }, el("b", {}, c.type === "button" && !app.classic ? "" : c.label), help && el("small", {}, help)), f.box,
-    el("div", { className: "acts" }, c.test && el("button", { onclick: () => app.command(page.id, c.test).then(playing(c.test)) }, "Test"), back));
+  const box = el("div", { className: "row" }, el("div", { className: "name" }, el("b", {}, c.type === "button" && !app.classic ? "" : c.label), help), f.box,
+    el("div", { className: "acts" }, c.test && el("button", { onclick: () => app.command(page.id, c.test).then(playing(c.test, page.id)) }, "Test"), back));
   if (c.type === "button" && !app.classic) box.classList.add("press");
-  const show = () => { f.show(v().value); box.classList.toggle("changed", v().changed === true); back.hidden = !v().changed; };
+  const show = () => { f.show(v().value); if (c.hints) help.textContent = words(); box.classList.toggle("changed", v().changed === true); back.hidden = !v().changed; };
   show();
   app.on("state", show);
   return box;

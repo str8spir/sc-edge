@@ -122,7 +122,7 @@ fn main() {
             l.step(1.0 / 30.0, v.map_or(0.0, |v| f32::from(v.1) / 100.0));
         }
         let mut parts = shown.clone();
-        liquid::fill(&mut parts, (fonts.design, fonts.detail, split), &strip.tanks, levels.each_ref().map(liquid::Level::now), &wave, scale, 0.0, finish == change::Finish::Bare);
+        liquid::fill(&mut parts, (fonts.design, fonts.detail, split), &strip.tanks, strip.soon, levels.each_ref().map(liquid::Level::now), &wave, scale, 0.0, (finish, has("rim")));
         let now = sway::now();
         if now.hits != hits {
             hits = now.hits;

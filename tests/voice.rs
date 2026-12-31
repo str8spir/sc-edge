@@ -83,7 +83,7 @@ fn one_held_press_sends_one_command_that_fits() {
 #[test]
 fn a_switch_is_put_the_way_you_say_and_not_turned_round() {
     use commands::Want;
-    use sc_edge::map::{self, Act, Mapper};
+    use sc_edge::map::{self, Act, Mapper, Told};
     let (mut voice, mut ears) = (Voice::new(table()), Fake { answer: Some(("shields off".into(), 0.95)), ..Default::default() });
     let steps = say(&mut voice, &mut ears, &tone(), "ship");
     let (c, want) = steps.iter().find_map(|s| s.command.clone()).unwrap();
@@ -95,15 +95,18 @@ fn a_switch_is_put_the_way_you_say_and_not_turned_round() {
     let mut keys = |m: &mut Mapper, t: f64| m.step(t, &sc_edge::pad::Input::default(), place.clone()).keys.len();
     keys(&mut m, 0.0);
     // Off already: nothing at all.
-    assert!(!m.say_way(0.1, (&c.act, &c.game), cmd, Some(false), false));
+    assert_eq!(m.say_way(0.1, (&c.act, &c.game), cmd, Some(false), false), Told::Already);
     assert_eq!((keys(&mut m, 0.11), m.orders.len()), (0, 0));
     // The game does not take it by name: its key, a switch, as it stands the other way.
-    assert!(m.say_way(0.2, (&c.act, &c.game), cmd, Some(true), false));
+    assert_eq!(m.say_way(0.2, (&c.act, &c.game), cmd, Some(true), false), Told::Sent);
     assert_eq!((keys(&mut m, 0.21), m.orders.len()), (1, 0));
     keys(&mut m, 2.0);
+    // Nobody knows how it stands: its key could switch the shields on.
+    assert_eq!(m.say_way(2.01, (&c.act, &c.game), cmd, None, false), Told::Unknown);
+    assert_eq!((keys(&mut m, 2.02), m.orders.len()), (0, 0));
     // By name, with the key as a way out only while it is known how the switch stands.
     m.direct.insert(cmd.clone());
-    assert!(m.say_way(2.1, (&c.act, &c.game), cmd, Some(true), false) && m.say_way(2.1, (&c.act, &c.game), cmd, None, false));
+    assert_eq!([Some(true), None].map(|is| m.say_way(2.1, (&c.act, &c.game), cmd, is, false)), [Told::Sent; 2]);
     assert_eq!(keys(&mut m, 2.11), 0);
     assert!(m.orders[0].0 == "v_power_set_shields_off" && matches!(m.orders[0].1, Act::Keys(_)) && m.orders[1].1 == Act::Nothing);
 }

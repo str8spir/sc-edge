@@ -1,6 +1,41 @@
 # Changelog
 
 ```
+NEW IN 0.30.0
+Everything here is a switch, and off until you turn it on, unless it says otherwise. Page Ideas has a Test button for nearly
+each: it shows the thing for a few seconds without the game.
+The helmet visor, for VR (page VR)
+- A HUD of its own that wraps around you like the inside of a helmet, with all of it along the edges and the middle free.
+  It starts up as you put the helmet on and fades as you take it off, by the game's log. Sliders for how far it reaches
+  around you, its curve and its height. SteamVR bends it; for OpenKneeboard the bend is drawn into the picture.
+- Without helmet: nothing but what is urgent, or the plain HUD.
+Cards at the side (page Ideas)
+- Who destroyed your ship, the last thirty seconds of a lost fight, where your gear lies, whose law holds, whether the
+  quantum fuel takes you back, what helps with an injury, a run sheet for hauling contracts, what to switch off to be seen
+  from less far, and from how far you are seen (an estimate from the ship's published figures).
+Instruments (page Ideas)
+- A quantum jump as arcs, your ship as a hologram, the point where R2 fires, large names of places, rolling scales, where a
+  hit came from, a spark that runs to your hand, warning lamps, how loud you are on foot, your heartbeat, frost and haze on
+  the visor, a bobblehead.
+What the HUD can do (page Ideas)
+- It turns over in a fight and shows only what helps there. Its parts crack where the ship is broken. Words go once you know
+  a button. Everything that pulses shares one beat. A mark on each tank shows where it will stand in a minute.
+Looks (page HUD)
+- Three finishes: worn, comic, ink. Eight more ways for buttons to change: flip, drop, glide, lock, rise, lens, ink, maker.
+- Liquid in the rim of the dials only, or in the whole dial as before.
+- Your looks: keep all you chose under a name, go back, give it to a friend as a file.
+- Parts can line up as you move them, and can stand elsewhere in each ship.
+The controller (page Ideas)
+- Its small lights climb with your speed. Gusts as you fly through air. A word when a jump point is in reach, and which
+  button opens it; a word when you fly fast with the gear out. Scanning on R1 + R3.
+Also
+- Phone: how your ship is, and large buttons, on a phone or tablet in your home network. Off until you switch it on; its
+  address holds a key and comes as a code to scan.
+- Logbook: flights, jumps, landings and earnings of each evening, on this PC only.
+- Clips that save themselves: after a fight, a jump, a landing or a loss.
+Put right
+- The bar with the pages fits narrower windows.
+
 NEW IN 0.29.0
 Your ship, live (page HUD, a section of its own, with a button that shows it all without the game)
 - The dials of cluster, orbit, ring and core hold liquid that swings as you turn, brake and are hit: hydrogen on one side

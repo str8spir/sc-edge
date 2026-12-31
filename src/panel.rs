@@ -5,7 +5,7 @@
 use crate::home::{self, Home};
 use crate::journal::{self, Journal};
 use crate::settings::Settings;
-use crate::{buttons, demo, draw, edits, hud, look, map};
+use crate::{buttons, demo, draw, edits, hud, logbook, look, looks, map};
 use serde_json::{json, Value as Json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -251,6 +251,24 @@ fn call(panel: &Panel, q: &Request, api: &str) -> Result<Answer, String> {
         ("POST", "hud") => {
             let j = body(q)?;
             edits::set_hud(&panel.home.user, word(&j, "key")?, j["name"].as_str(), &j["value"])?;
+            give(json!({}))
+        }
+        ("GET", "looks") => give(json!(looks::all(&panel.home.user))),
+        ("GET", "look") => give(looks::now(s, &panel.home.user)?),
+        ("POST", "look") => {
+            let (j, user) = (body(q)?, &panel.home.user);
+            match word(&j, "do")? {
+                "keep" => drop(looks::keep(s, user, word(&j, "name")?)?),
+                "wear" => looks::put_on(s, user, word(&j, "name")?)?,
+                "take" => looks::take(s, user, &j["look"])?,
+                "forget" => looks::forget(user, word(&j, "name")?)?,
+                _ => return Err("that cannot be done with a look".to_owned()),
+            }
+            give(json!(looks::all(user)))
+        }
+        ("GET", "logbook") => give(logbook::read(&panel.home.user.join("logbook"))),
+        ("POST", "logbook") => {
+            logbook::forget(&panel.home.user.join("logbook"), word(&body(q)?, "forget")?)?;
             give(json!({}))
         }
         ("GET", "changes") => give(edits::changes(&panel.home.user)),

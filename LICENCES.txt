@@ -10,6 +10,7 @@ The co-pilot's voices were made with Kokoro-82M (https://huggingface.co/hexgrad/
 The voice that reads answers aloud is fetched when you ask for it and is not part of this program: Supertonic 3 by Supertone
 (https://huggingface.co/Supertone/supertonic-3), OpenRAIL-M licence, which has rules on what the voice may be used for.
 This software is based in part on the work of the Independent JPEG Group.
+The signatures and speeds of ships come from the StarCitizenWiki project (https://github.com/StarCitizenWiki/scunpacked-data).
 
 The parts below are listed with their version, licence and home; their licences' texts follow.
 
@@ -81,6 +82,7 @@ png 0.17.16, MIT OR Apache-2.0, https://github.com/image-rs/image-png
 proc-macro2 1.0.112, MIT OR Apache-2.0, https://github.com/dtolnay/proc-macro2
 prost 0.14.6, Apache-2.0, https://github.com/tokio-rs/prost
 prost-derive 0.14.6, Apache-2.0, https://github.com/tokio-rs/prost
+qrcodegen 1.8.0, MIT, https://www.nayuki.io/page/qr-code-generator-library
 quote 1.0.47, MIT OR Apache-2.0, https://github.com/dtolnay/quote
 ring 0.17.14, Apache-2.0 AND ISC, https://github.com/briansmith/ring
 rustls 0.23.49, Apache-2.0 OR ISC OR MIT, https://github.com/rustls/rustls
@@ -5707,3 +5709,28 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+==============================================================================================================
+qrcodegen
+==============================================================================================================
+
+QR Code generator library (Rust)
+
+Copyright (c) Project Nayuki. (MIT License)
+https://www.nayuki.io/page/qr-code-generator-library
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+- The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+- The Software is provided "as is", without warranty of any kind, express or
+  implied, including but not limited to the warranties of merchantability,
+  fitness for a particular purpose and noninfringement. In no event shall the
+  authors or copyright holders be liable for any claim, damages or other
+  liability, whether in an action of contract, tort or otherwise, arising from,
+  out of or in connection with the Software or the use or other dealings in the
+  Software.

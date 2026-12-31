@@ -21,7 +21,7 @@ use sc_edge::journal::Journal as Notes;
 use sc_edge::settings::Settings;
 use sc_edge::beep::{Do, Note};
 use sc_edge::voice::commands::Want;
-use sc_edge::{desk, fetch, home, live, panel, tray};
+use sc_edge::{desk, extras, fetch, headset, home, live, panel, tray};
 use sc_edge::{buttons, config, context, demo, hud, overlay, rebinds, snapshot, testing};
 use sc_telemetry_client::{stream, ConnectionStatus, Passphrase};
 
@@ -33,6 +33,8 @@ struct Log {
     held: Held,
     found: bool,
     clear: bool,
+    /// What the game told since the last look.
+    told: Vec<sc_edge::news::Heard>,
 }
 
 /// The switch for a start asked for in the settings window, which then opens again.
@@ -195,7 +197,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
     let mut reader = dbox::Reader::default();
     let (mut fed_at, mut seen_shots, mut seen_beams) = (None::<Instant>, 0u32, false);
 
-    let log = Arc::new(Mutex::new(Log { held: Held::empty(), found: false, clear: false }));
+    let log = Arc::new(Mutex::new(Log { held: Held::empty(), found: false, clear: false, told: Vec::new() }));
     if !demo && c.held_item {
         let (log, notes, set) = (log.clone(), notes.clone(), c.game_log.clone());
         std::thread::spawn(move || follow(&log, &notes, &set));
@@ -207,7 +209,8 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         _ => notes.say("The game's actionmaps.xml was not found: the built-in keys are sent."),
     }
     let mut mapper = Mapper::new(Vec::new());
-    match load_controls(&dir, &user) {
+    let mut scan = settings.flag("ideas.scan");
+    match load_controls(&dir, &user, scan) {
         Ok(found) => found.put(&mut mapper),
         // A broken file of yours must not stop the app: the built-in table then.
         Err(e) => {
@@ -291,6 +294,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
     let mut told_card = None::<Card>;
     let mut told_vr = false;
     let layout_key = config::virtual_keys(&c.layout_key).unwrap_or_default();
+    let (mut bare, mut told_urgent) = (false, None::<String>);
     let (mut editing, mut layout_key_was, mut told_boxes) = (false, false, (None::<String>, None::<String>, false));
     // The HUD in the headset. Its options are the settings window's "VR" page.
     let headset = Headset::default();
@@ -299,11 +303,33 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
     let boxes_live = live::Live::start(live::How { look: draw::live::Look { fonts: fonts.clone(), accent: [255; 3], finish: Default::default(), scale: window_scale }, rest: None, moves: true, headset: None }, live_boxes, headset.clone());
     let (mut told_live_how, mut told_craft) = (None, live::Now::default());
     let mut watch = live::Watch::default();
+    // The cards and instruments of the page "Ideas". Each gets its window with the first thing it has to show.
+    let around = |fonts: &draw::Fonts, accent, finish, scale, headset, hidden, editing| extras::deck::Around {
+        look: draw::live::Look { fonts: fonts.clone(), accent, finish, scale },
+        headset,
+        screen: overlay::size(),
+        hidden,
+        editing,
+    };
+    let windowed = c.display != "off";
+    let mut deck = extras::deck::Deck::start(&around(&fonts, [255; 3], Default::default(), window_scale, None, false, false), headset.clone(), user.join("jumps.txt"), move |n| {
+        let shown = Shown::default();
+        if windowed {
+            overlay::start(overlay::EXTRAS + n, overlay::NAMES[overlay::EXTRAS + n], shown.clone());
+        }
+        shown
+    });
     let mut live_set = (u64::MAX, LiveSet::default());
     // Its settings, read again only when one was changed.
     let mut hud_set = (u64::MAX, [true; 4], draw::change::Change::default(), draw::change::Finish::default(), 0.0f32, None, true);
+    let mut last_accent = [86, 214, 255];
+    let mut tricks = sc_edge::tricks::Tricks::new(user.join("known.txt"));
+    let mut trick = sc_edge::tricks::Out::default();
+    let mut logbook = sc_edge::logbook::Logbook::new(user.join("logbook"));
+    let phone = { let notes = notes.clone(); sc_edge::phone::Phone::start(user.join("phone-key.txt"), move |s| notes.say(s)) };
+    let mut phone_at = f64::MIN;
     let mut vr_link = Link::new(&settings, &c);
-    vr_link.step(&headset, &settings, c.vr == "off", || draw::boxed(&fonts, "SC Edge: the HUD sits here", false, 3.0));
+    vr_link.step(&headset, &settings, c.vr == "off", || draw::boxed(&fonts, "SC Edge: the HUD sits here", false, 3.0), || headset::sample::boxes(&fonts, draw::change::Finish::named(&settings.text("hud.finish")), last_accent, 1.25 * fonts.look.scale()));
     {
         let notes = notes.clone();
         headset.start(move |s| notes.say(s));
@@ -507,7 +533,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             }
         }
         try_voice |= !settings.take("voice", |n| n == "pilot-try").is_empty();
-        vr_link.step(&headset, &settings, c.vr == "off", || draw::boxed(&fonts, "SC Edge: the HUD sits here", false, 3.0));
+        vr_link.step(&headset, &settings, c.vr == "off", || draw::boxed(&fonts, "SC Edge: the HUD sits here", false, 3.0), || headset::sample::boxes(&fonts, draw::change::Finish::named(&settings.text("hud.finish")), last_accent, 1.25 * fonts.look.scale()));
         const HAPTICS: [&str; 8] = ["stop", "weapon", "gun", "ship", "maker", "feet", "learn_start", "learn_stop"];
         for command in settings.take("haptics", |n| HAPTICS.contains(&n) || demo::SCENES.iter().any(|s| s.name == n)) {
             let now = start.elapsed().as_secs_f64();
@@ -596,9 +622,10 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
                 }
             }
             let now = stamps(&dir, &user, &yours);
-            if now != changed {
+            if now != changed || scan != settings.flag("ideas.scan") {
                 changed = now;
-                match load_controls(&dir, &user) {
+                scan = settings.flag("ideas.scan");
+                match load_controls(&dir, &user, scan) {
                     Ok(found) => {
                         mapper.release();
                         found.put(&mut mapper);
@@ -688,6 +715,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             }
         }
         let (status, held);
+        let mut news_told = Vec::new();
         if !demo && game.is_none() {
             (status, held) = ("Buttons only: no passphrase, so no game data".to_owned(), Held::empty());
         } else if demo {
@@ -731,7 +759,9 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
                 ConnectionStatus::Unauthenticated => "The game refused the passphrase: put it in again on the Start page".into(),
                 _ => "Waiting for the game".to_owned(),
             };
-            held = log.lock().unwrap_or_else(|e| e.into_inner()).held.clone();
+            let mut l = log.lock().unwrap_or_else(|e| e.into_inner());
+            held = l.held.clone();
+            news_told = std::mem::take(&mut l.told);
         }
 
         let mut held = held;
@@ -783,6 +813,12 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
                 "voice": { "commands": voice("commands", ears.is_some()), "dictation": voice("dictation", better.as_ref().is_some_and(|b| !b.broken())), "aloud": voice("aloud", aloud.as_ref().is_some_and(|a| !a.broken())) },
                 "test": test.as_ref().and_then(|t| t.dir.file_name()).map(|n| n.to_string_lossy()),
             }));
+            phone.set(settings.flag("phone.on").then(|| settings.text("phone.port").parse().ok()).flatten());
+            if !settings.take("phone", |n| n == "renew").is_empty() {
+                phone.renew();
+                notes.say("Phone panel: a new address. The old one no longer works.");
+            }
+            settings.publish("phone", phone.status());
             settings.publish("clips", clips.status(t));
             settings.publish("haptics", seen_things.status(trying.map(|(i, _)| demo::SCENES[i].name), &learned));
         }
@@ -932,6 +968,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
                 told_effects = Some(now);
             }
         }
+        trick.on_pad(t, &mut step.out);
         // In a layer or panel the light bar has its colour, so that you know without looking down.
         if let Some(colour) = layer_colour(&mapper, &fonts.look) {
             // A locked mode flashes, so that you know it will not leave by itself.
@@ -1168,6 +1205,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             };
             match ask {
                 "hud" => hidden = !hidden,
+                "clear" => deck.clear(),
                 "hud-design" | "hud-detail" => {
                     let designs: Vec<&str> = draw::DESIGNS.iter().map(|d| d.0).collect();
                     // A situation with a design of its own: that one is changed.
@@ -1198,12 +1236,19 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             }
         }
         // Its key goes out from the next turn on.
-        if let Some((c, want)) = &spoken.command {
+        let by_phone: Vec<_> = phone.take_pressed().into_iter().filter(|_| settings.flag("phone.press") && refused.is_none()).filter_map(|id| {
+            let (place, by_name) = (mapper.place(), &mapper.direct);
+            let all = voice.offered(&voice_options, |c| place.is(&c.places) && (!c.nameless() || by_name.contains(&c.cmd)));
+            all.into_iter().find(|c| c.id == id).map(|c| (c, Want::Change))
+        }).collect();
+        for (c, want) in spoken.command.iter().chain(&by_phone) {
             let is = stood.as_ref().and_then(|f| hud::switched(&c.id, f));
             match c.way(*want) {
                 Some(way) => {
-                    if !mapper.say_way(pressed_at, (&c.act, &c.game), &way.cmd, is, *want == Want::On) {
-                        notes.say(&format!("Voice: {} is that way already.", c.t));
+                    match mapper.say_way(pressed_at, (&c.act, &c.game), &way.cmd, is, *want == Want::On) {
+                        map::Told::Sent => {}
+                        map::Told::Already => notes.say(&format!("Voice: {} is that way already.", c.t)),
+                        map::Told::Unknown => notes.say(&format!("Voice: {}: the game does not tell how it stands, and its key only switches over. Nothing was pressed.", c.t)),
                     }
                 }
                 None if c.nameless() => mapper.orders.push((c.cmd.clone(), map::Act::Nothing)),
@@ -1289,7 +1334,9 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             snap.as_ref().and_then(|s| s.ship.as_ref()).filter(|_| !step.layer.on_foot()).and_then(|s| draw::maker(&s.class)),
         );
         let split = settings.flag("hud.split");
-        overlay::show(design.0.name(), sc_edge::screen::stand(design.0, split));
+        let own_place = if settings.flag("hud.per_ship") { snap.as_ref().and_then(|s| s.ship.as_ref()).filter(|_| !step.layer.on_foot()).map_or("", |s| s.class.as_str()) } else { "" };
+        overlay::show(design.0.name(), sc_edge::screen::stand(design.0, split), own_place);
+        overlay::snaps(settings.flag("hud.snap"));
         // The rails stand at the screen's edges, whatever size the HUD has.
         let across = overlay::across().filter(|_| design.0 == draw::Design::Rails).map_or(draw::WIDTH, |px| px / window_scale);
         if design != (fonts.design, fonts.detail, fonts.maker) {
@@ -1362,6 +1409,21 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         let clip_down = clip_keys.each_ref().map(|k| !k.is_empty() && sc_edge::win::keys_down(k));
         #[cfg(not(windows))]
         let clip_down = clip_keys.each_ref().map(|_| false);
+        for m in logbook.step(now as f64 / 1000.0, settings.flag("ideas.logbook"), real.as_ref().filter(|_| !demo).and(snap.as_ref()), ship.filter(|_| at_controls || mapper.place().context == map::Context::Car), &news_told) {
+            use sc_edge::logbook::Moment;
+            let (key, what, after) = match m {
+                Moment::Arrived => ("clips.auto_jump", "the jump", 6.0),
+                Moment::Landed => ("clips.auto_landing", "the landing", 4.0),
+                Moment::Lost => ("clips.auto_lost", "your ship is lost", 5.0),
+                Moment::Died => ("clips.auto_lost", "how it ended", 4.0),
+            };
+            if settings.flag(key) {
+                clips.moment(t, what, after);
+            }
+        }
+        if trick.fought && settings.flag("clips.auto_fight") {
+            clips.moment(t, "the fight", 0.0);
+        }
         if clips.step(t, &settings, mapper.clipping(), clip_down, real.is_some() && !demo, &mut |s| notes.say(s)).tick {
             engine.tick(t);
         }
@@ -1402,6 +1464,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             engines: ship.map(|s| !s.engines_off),
             guns: ship.map(|s| !s.weapons_off),
             shields: ship.map(|s| !s.shields_off),
+            power: ship.and_then(|s| s.power),
             decoys: ship.and_then(|s| s.decoys),
             noise: ship.and_then(|s| s.noise),
             // 2 and 3 are on the way out and out.
@@ -1475,10 +1538,26 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             }
         }
         hud::mark(&mut panel, &facts);
+        trick = tricks.step(t, &settings, &mut panel, &sc_edge::tricks::Round {
+            now: now as f64 / 1000.0,
+            ship: ship.filter(|_| steers || at_controls),
+            steers,
+            on_foot: step.layer.on_foot(),
+            armistice: facts.armistice,
+            missile: warning,
+            shots: seen_shots,
+            fires: input.pull[1] > 140 && (step.layer.on_foot() && mapper.place().tags.contains(&"weapon") || steers && ship.is_some_and(|s| s.guns && !s.weapons_off)),
+            hurt: !facts.hurt.is_empty(),
+            finger: finger.is_some(),
+            heard: &news_told,
+            gear: key("gear"),
+            minutes: watch.left,
+        });
+        (engine.shift, engine.wind) = (trick.shift, trick.wind);
         // The co-pilot and the ground's sounds, but not into an open microphone.
         let output = settings.text("voice.pilot");
         let mut urgent = None;
-        match sounds.filter(|_| !mic_on) {
+        match sounds.filter(|_| !mic_on && !talking) {
             Some(Do::Say(say)) => urgent = Some(say),
             // Of a low tank the co-pilot speaks.
             Some(Do::Play(note)) if note != Note::Low || output == "off" => {
@@ -1492,7 +1571,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             }
             _ => {}
         }
-        if !mic_on && (output != "off" || try_voice) {
+        if !mic_on && !talking && (output != "off" || try_voice) {
             use sc_edge::copilot::{self, Known, Say};
             use sc_edge::contract::News;
             let voice = settings.text("voice.pilot_voice");
@@ -1550,6 +1629,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
                 }
             }
         }
+        let mode = panel.badge.clone();
         let accent = fonts.maker.map_or_else(|| fonts.look.accent(panel.accent), |m| m.colour());
         panel.status = format!("{}{}   {pad_word}   {game_word}", clips.mark(t).map_or_else(String::new, |m| format!("{m}   ")), mapper.touchpad_word());
         if refused.is_some() {
@@ -1616,7 +1696,9 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         // Boxes in the headset are drawn at its own scale, whatever the screen is.
         let vr_scale = 1.25 * fonts.look.scale();
         let boxes = (alert, pressed, editing);
-        if boxes != told_boxes {
+        // Without helmet the visor is gone and the strip with it: what is urgent stands alone then.
+        let urgent = bare.then(|| if warning { Some("A missile is coming".to_owned()) } else { facts.notice.as_ref().map(|n| n.1.clone()) }).flatten();
+        if boxes != told_boxes || urgent != told_urgent {
             let small = |text: &Option<String>, name: &str| {
                 let red = text.as_ref().is_some_and(|l| l.starts_with("REC") || l.contains("DAMAGED") || l.contains("NO SOUND"));
                 let text = if editing { Some(sample(name)) } else { text.clone().filter(|_| !hidden) };
@@ -1624,9 +1706,10 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             };
             publish(&alert_box, small(&boxes.0, "alerts"));
             let red = boxes.0.as_ref().is_some_and(|l| l.starts_with("REC") || l.contains("DAMAGED") || l.contains("NO SOUND"));
-            headset.alert(boxes.0.as_ref().filter(|_| !hidden).map(|l| draw::boxed(&fonts, l, red, vr_scale)));
+            headset.alert(urgent.as_ref().map(|l| (l, true)).or(boxes.0.as_ref().map(|l| (l, red))).filter(|_| !hidden).map(|(l, red)| draw::boxed(&fonts, l, red, vr_scale)));
             publish(&presses_box, small(&boxes.1, "presses"));
             told_boxes = boxes;
+            told_urgent = urgent;
         }
         let marked = keyboard.open.then(|| keyboard.marked());
         let marked_now = marked.or(editing.then_some((4, 1)));
@@ -1699,6 +1782,53 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             boxes_live.show(craft_now.clone());
             told_craft = craft_now;
         }
+        last_accent = accent;
+        // The phone beside you, a few times a second and only while it looks.
+        if t - phone_at > 0.3 && phone.watched() {
+            phone_at = t;
+            let (place, by_name) = (mapper.place(), &mapper.direct);
+            let offered = if settings.flag("phone.press") && snap.is_some() { voice.offered(&voice_options, |c| place.is(&c.places) && (!c.nameless() || by_name.contains(&c.cmd))) } else { Vec::new() };
+            let mut words: Vec<(bool, String)> = Vec::new();
+            if warning {
+                words.push((true, "A missile is coming".into()));
+            }
+            words.extend(facts.notice.iter().map(|n| (n.0 != 0, n.1.clone())));
+            words.extend([&facts.travel, &facts.spool, &facts.ground, &facts.contract].into_iter().flatten().map(|l| (false, l.clone())));
+            if facts.armistice {
+                words.push((false, "Weapons do not work here".into()));
+            }
+            phone.tell(&sc_edge::phone::View {
+                place: &mode,
+                accent,
+                snap: snap.as_ref(),
+                ship: ship.filter(|_| steers || at_controls),
+                on_foot: step.layer.on_foot(),
+                minutes: watch.left,
+                notes: words,
+                buttons: offered.iter().map(|c| (c.id.as_str(), c.t.as_str(), hud::switched(&c.id, &facts))).collect(),
+            }.json());
+        }
+        // The visor belongs to the helmet, and goes with a hidden HUD too.
+        let wrapped = headset.helmet(held.helmet != Some(false) && !hidden);
+        bare = wrapped && held.helmet == Some(false) && headset.wanted();
+        let gun_pull = f32::from(input.pull[1]) / 255.0;
+        let stick = (f32::from(input.sticks[0]) - 128.0).hypot(f32::from(input.sticks[1]) - 128.0) / 128.0;
+        deck.step(t, &settings, &around(&fonts, accent, finish, window_scale, headset.wanted().then_some(vr_scale), hidden, editing), &headset, extras::Sight {
+            now: now as f64 / 1000.0,
+            snap: snap.as_ref(),
+            heard: &news_told,
+            ship: ship.filter(|_| steers || at_controls),
+            in_view: steers || step.layer.on_foot() && !matches!(mapper.place().context, map::Context::Bag | map::Context::Mobi),
+            on_foot: step.layer.on_foot(),
+            helmet: held.helmet,
+            gun: mapper.place().tags.contains(&"weapon"),
+            pull: gun_pull,
+            wall: step.r2_point.map(|v| f32::from(v) / 255.0),
+            shots: seen_shots,
+            walk: if stick < 0.12 { 0.0 } else { stick.min(1.0) },
+            sprint: seen.buttons & sc_edge::buttons::bit("l3") != 0,
+            wiped: false,
+        }, input.touch);
         let how = sc_edge::screen::How {
             scale: window_scale,
             span: across,
@@ -1709,9 +1839,12 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
             curve,
             editing,
             headset: headset.wanted().then_some(vr_scale),
+            visor: wrapped,
             rest,
             boot,
             slosh: set.sloshes,
+            rim: set.rim,
+            broken: trick.broken,
         };
         if told_how.as_ref() != Some(&how) {
             screen.how(how.clone());
@@ -1728,6 +1861,8 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         let _ = p.write(None);
     }
     seen_things.write();
+    tricks.write();
+    logbook.write();
     clips.end();
     if fetching.iter().any(|f| f.way().end.is_none()) {
         fetch::stop();
@@ -1947,7 +2082,7 @@ fn layer_colour(m: &Mapper, look: &Look) -> Option<[u8; 3]> {
 }
 
 /// The buttons' table: the one inside, or one of your own beside the program; your changes in sc-user go before it.
-fn load_controls(dir: &std::path::Path, user: &std::path::Path) -> Result<Controls0, String> {
+fn load_controls(dir: &std::path::Path, user: &std::path::Path, scan: bool) -> Result<Controls0, String> {
     let table = dir.join("sc-controls.toml");
     let mut binds = Vec::new();
     let (mut waits, mut feel) = (map::Timing::default(), map::Tuning::default());
@@ -1963,6 +2098,10 @@ fn load_controls(dir: &std::path::Path, user: &std::path::Path) -> Result<Contro
         waits = map::Timing { hold: waits.hold.or(w.hold), double: waits.double.or(w.double), latch: waits.latch.or(w.latch), guard: waits.guard.or(w.guard) };
         let f = map::tuning(&text).map_err(bad)?;
         feel = map::Tuning { stick_speed: feel.stick_speed.or(f.stick_speed), pad_speed: feel.pad_speed.or(f.pad_speed), trigger_curve: feel.trigger_curve.or(f.trigger_curve), stick_curve: feel.stick_curve.or(f.stick_curve), look_speed: feel.look_speed.or(f.look_speed), look_curve: feel.look_curve.or(f.look_curve) };
+    }
+    if scan {
+        // After yours, which may have another use for the two.
+        binds.extend(map::read(map::SCAN).map_err(|e| format!("R1 + R3: {e}"))?);
     }
     Ok(Controls0 { binds, waits, feel })
 }
@@ -2136,6 +2275,10 @@ fn follow(log: &Mutex<Log>, notes: &Notes, set: &str) {
             tail.poll();
             let held = tail.hand.held();
             let mut l = log.lock().unwrap_or_else(|e| e.into_inner());
+            // Nobody takes them while the app starts: the newest are enough then.
+            l.told.append(&mut tail.told);
+            let many = l.told.len().saturating_sub(400);
+            l.told.drain(..many);
             if (l.held.vr, l.held.theater) != (held.vr, held.theater) {
                 notes.say(&format!("Headset: the game's VR is {}{}.", if held.vr { "on" } else { "off" }, if held.theater { ", on its flat screen" } else { "" }));
                 (l.held.vr, l.held.theater) = (held.vr, held.theater);
@@ -2196,6 +2339,8 @@ struct LiveSet {
     loud: f32,
     liquid: bool,
     sloshes: bool,
+    /// Only the rim of the dials holds it.
+    rim: bool,
     weight: u32,
 }
 
@@ -2211,12 +2356,14 @@ impl LiveSet {
                 },
                 height: settings.flag("hud.height").then(|| settings.number("hud.height_from") as f32),
                 pull_up: settings.flag("hud.pull_up"),
+                soon: settings.flag("ideas.soon"),
             },
             beeps: (matches!(beep.as_str(), "computer" | "both"), matches!(beep.as_str(), "controller" | "both")),
             loud: settings.number("hud.beep_volume") as f32 / 100.0,
             // The tanks are part of how your ship is.
             liquid: liquid != "off" && settings.flag("hud.status"),
             sloshes: liquid == "sloshing",
+            rim: settings.text("hud.liquid_in") == "rim",
             weight: settings.number("hud.weight") as u32,
         }
     }

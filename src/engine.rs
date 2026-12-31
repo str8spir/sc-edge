@@ -120,6 +120,10 @@ pub struct Engine {
     /// The five small lights show your shields, or on foot your health.
     pub gauge: bool,
     gauged: bool,
+    /// They climb with your speed instead, 1 being the most there is; the light bar turns at the top.
+    pub shift: Option<f32>,
+    /// Gusts of the air you fly through.
+    pub wind: bool,
     /// The rumble the game itself asks of the virtual pad: heavy, light.
     pub game_rumble: [u8; 2],
     /// Health is under half: until it is clearly back.
@@ -205,6 +209,8 @@ impl Default for Engine {
             feed: Feed::default(),
             gauge: false,
             gauged: false,
+            shift: None,
+            wind: false,
             game_rumble: [0; 2],
             low: false,
             tune: Tune::default(),
@@ -229,6 +235,22 @@ fn gauge(s: &Snapshot, ship: Option<&Ship>) -> Option<u8> {
         None => s.health?,
     };
     Some(if v >= 0.99 { 5 } else if v <= 0.0 { 0 } else { (v * 5.0).floor().clamp(1.0, 4.0) as u8 })
+}
+
+/// From here on you are as fast as it goes, and what the light bar says then.
+pub const TOP: f32 = 0.97;
+pub const FAST: [u8; 3] = [170, 60, 255];
+
+/// How many of the five lights a speed has.
+pub fn climb(v: f32) -> u8 {
+    (v.clamp(0.0, 1.0) * 5.0 + 0.15) as u8
+}
+
+/// How hard a gust blows now, 0 to 1: it swells and drops, and no two are alike.
+pub fn gust(t: f64) -> f32 {
+    let slow = 0.5 + 0.5 * (t * 1.7 + 2.0 * (t * 0.61).sin()).sin();
+    let quick = 0.5 + 0.5 * (t * 6.3 + 1.5 * (t * 2.3).sin()).sin();
+    (slow * slow * (0.7 + 0.3 * quick)) as f32
 }
 
 pub struct Step {
@@ -275,7 +297,7 @@ fn at_rest((from, force): (u8, u8)) -> Feel {
 impl Engine {
     /// `t` in seconds, `pull` as L2 and R2 are. `None` for a game that is not there or stands still.
     pub fn step(&mut self, t: f64, game: Option<&Snapshot>, held: &Held, pull: [u8; 2]) -> Step {
-        self.gauged |= self.gauge;
+        self.gauged |= self.gauge || self.shift.is_some();
         self.landing_tick = false;
         let Some(s) = game else {
             let (tune, learn) = (std::mem::take(&mut self.tune), std::mem::take(&mut self.learn));
@@ -468,12 +490,14 @@ impl Engine {
                     } else if ship.is_some_and(|v| !v.missile && [v.hydrogen, v.quantum_fuel].iter().flatten().any(|h| *h < 0.15)) && t % 3.0 < 0.6 {
                         // Fuel running low: amber now and then, over the shields.
                         Some([255, 120, 0])
+                    } else if self.shift.is_some_and(|v| v >= TOP) && ship.is_some_and(|v| !v.missile && !v.quantum_ready() && v.shields.is_none_or(|s| s >= 0.5)) {
+                        Some(FAST)
                     } else {
                         colour(t, s, ship, layer)
                     }
                 }).flatten().map(|c| c.map(|v| (f32::from(v) * by.light.min(1.0)) as u8)),
                 // Switched off after they were in use, they go out; never in use, they are left alone.
-                lamps: if self.gauge { gauge(s, ship) } else { self.gauged.then_some(0) },
+                lamps: if let Some(v) = self.shift.filter(|_| ship.is_some()) { Some(climb(v)) } else if self.gauge { gauge(s, ship) } else { self.gauged.then_some(0) },
             },
             layer,
             hands_emptied,
@@ -1074,6 +1098,11 @@ impl Engine {
         let rush = (ship.air * ship.speed * ship.speed / 120_000.0).min(1.0);
         if !ship.landed && rush > 0.05 {
             add(0.0, 0.16 * rush * uneven * self.hum.quiet_or_full());
+        }
+        if self.wind && !ship.landed {
+            // In steady flight it stays, but calmer.
+            let blow = gust(t) * (0.5 + 0.5 * self.hum.quiet_or_full());
+            add((0.42 * rush * blow).max(0.45 * ship.shaker * uneven), 0.18 * rush * blow);
         }
         if ship.gunfire > 0.02 {
             add(0.6 * ship.gunfire, 0.5 * ship.gunfire);

@@ -73,8 +73,8 @@ impl Live {
                         }
                     }
                 }
-                if let Some(picture) = stage.for_headset() {
-                    headset.live(picture);
+                if let Some(all) = stage.for_headset() {
+                    headset.live(all);
                 }
             }
         });
@@ -323,46 +323,19 @@ impl Stage {
         draw::height(&self.how.look, self.last.0.as_ref(), touch, self.tick, self.t)
     }
 
-    /// The same for the headset, now and then: `Some(None)` takes it away.
-    pub fn for_headset(&mut self) -> Option<Option<Picture>> {
+    /// The same for the headset, now and then, each box by itself.
+    pub fn for_headset(&mut self) -> Option<[Option<Picture>; 3]> {
         let scale = self.how.headset?;
         let gone = self.pictures.iter().all(Option::is_none);
         if !self.fresh || self.sent < FEW && !gone {
             return None;
         }
         (self.fresh, self.sent) = (false, 0.0);
-        let fit = |p: &Picture| shrunk(p, scale / self.how.look.scale);
-        let below: Vec<Picture> = self.pictures[..2].iter().flatten().map(fit).collect();
-        Some(draw::together(&below, self.pictures[2].as_ref().map(fit), 40))
+        let fit = |p: &Picture| draw::shrunk(p, scale / self.how.look.scale);
+        Some(self.pictures.each_ref().map(|p| p.as_ref().map(fit)))
     }
 }
 
-/// A picture in another size, each pixel the mean of those it covers.
-fn shrunk(p: &Picture, k: f32) -> Picture {
-    if (k - 1.0).abs() < 0.01 {
-        return p.clone();
-    }
-    let (w, h) = (((p.w as f32 * k) as usize).max(1), ((p.h as f32 * k) as usize).max(1));
-    let mut rgba = Vec::with_capacity(w * h * 4);
-    for y in 0..h {
-        let (y0, y1) = (y * p.h / h, ((y + 1) * p.h / h).max(y * p.h / h + 1).min(p.h));
-        for x in 0..w {
-            let (x0, x1) = (x * p.w / w, ((x + 1) * p.w / w).max(x * p.w / w + 1).min(p.w));
-            let mut sum = [0u32; 4];
-            for yy in y0..y1 {
-                for c in p.rgba[(yy * p.w + x0) * 4..(yy * p.w + x1) * 4].chunks_exact(4) {
-                    let a = u32::from(c[3]);
-                    (0..3).for_each(|i| sum[i] += u32::from(c[i]) * a);
-                    sum[3] += a;
-                }
-            }
-            let n = ((y1 - y0) * (x1 - x0)) as u32;
-            rgba.extend([sum[0], sum[1], sum[2]].map(|v| v.checked_div(sum[3]).unwrap_or(0) as u8));
-            rgba.push((sum[3] / n.max(1)) as u8);
-        }
-    }
-    Picture { w, h, rgba }
-}
 
 /// How long each tank still lasts, from how it emptied over the last minutes.
 #[derive(Default)]
@@ -423,6 +396,7 @@ pub fn craft(ship: &Ship, minutes: [Option<u16>; 2], no_tanks: bool) -> Craft {
         // 3 and 4 are small trouble, 5 and 6 great trouble; 2 is only switched off.
         lamps: LAMPS.iter().filter(|(n, _)| (3..=6).contains(&ship.lamps[*n])).map(|(n, name)| (*name, ship.lamps[*n] >= 5)).collect(),
         no_tanks,
+        soon: false,
     }
 }
 
@@ -449,6 +423,8 @@ pub struct Wishes {
     /// The height's box from this high on down.
     pub height: Option<f32>,
     pub pull_up: bool,
+    /// A mark on each tank where it will stand in a minute.
+    pub soon: bool,
 }
 
 /// What there is to know this time round.
@@ -473,6 +449,8 @@ pub struct Watch {
     feel: Feel,
     score: Score,
     minutes: Minutes,
+    /// What it came to last.
+    pub left: [Option<u16>; 2],
     ticks: u32,
     warner: Warner,
     /// Since when the settings window's try runs, and when its next tick is due.
@@ -506,7 +484,7 @@ impl Watch {
             crate::sway::set(turn(at), 0.0, 0.0);
             let seen = Seen { ship: Some(&ship), in_view: true, approach, pull, tick, ..seen };
             // Everything, whatever is switched off: that is what the button is for.
-            return self.tell(t, seen, touch, &Wishes { craft: Some(true), height: Some(5_000.0), pull_up: true });
+            return self.tell(t, seen, touch, &Wishes { craft: Some(true), height: Some(5_000.0), pull_up: true, soon: wishes.soon });
         }
         let flown = seen.ship.filter(|_| seen.in_view);
         self.feel.step(t, if flown.is_some() { seen.sticks } else { [128; 4] }, flown.map(|s| s.speed));
@@ -516,6 +494,7 @@ impl Watch {
 
     fn tell(&mut self, t: f64, seen: Seen, touch: Option<Touch>, wishes: &Wishes) -> (Now, Option<Do>) {
         let minutes = self.minutes.step(t, seen.ship);
+        self.left = minutes;
         let Some(ship) = seen.ship else {
             self.warner = Warner::default();
             return (Now::default(), None);
@@ -523,7 +502,7 @@ impl Watch {
         self.ticks = self.ticks.wrapping_add(u32::from(seen.tick));
         let pull = seen.pull.filter(|_| wishes.pull_up);
         let now = Now {
-            craft: wishes.craft.filter(|_| seen.in_view).map(|_| craft(ship, minutes, seen.tanks)),
+            craft: wishes.craft.filter(|_| seen.in_view).map(|_| Craft { soon: wishes.soon, ..craft(ship, minutes, seen.tanks) }),
             hurt_only: wishes.craft == Some(false),
             ground: wishes.height.filter(|_| seen.in_view).and_then(|from| ground(ship, seen.approach.as_ref(), from)),
             touch: touch.filter(|_| wishes.height.is_some() && seen.in_view),
@@ -654,7 +633,7 @@ mod tests {
         // The headset has it in its own size.
         s.sent = 1.0;
         s.fresh = true;
-        assert_eq!(s.for_headset().unwrap().unwrap().w, 134);
+        assert_eq!(s.for_headset().unwrap()[0].as_ref().unwrap().w, 134);
         assert!(s.for_headset().is_none(), "not again at once");
     }
 
@@ -711,14 +690,14 @@ mod tests {
     #[test]
     fn a_smaller_picture_keeps_its_colours() {
         let p = Picture { w: 4, h: 2, rgba: [10, 20, 30, 200].repeat(8) };
-        assert!(shrunk(&p, 0.5) == Picture { w: 2, h: 1, rgba: [10, 20, 30, 200].repeat(2) });
+        assert!(draw::shrunk(&p, 0.5) == Picture { w: 2, h: 1, rgba: [10, 20, 30, 200].repeat(2) });
     }
 
     #[test]
     fn the_try_dives_lands_and_ends_and_sounds_as_it_goes() {
         let _one = crate::sway::ALONE.lock().unwrap_or_else(|e| e.into_inner());
         let mut w = Watch::default();
-        let none = Wishes { craft: None, height: None, pull_up: false };
+        let none = Wishes::default();
         let idle = Seen { sticks: [128; 4], ..Seen::default() };
         assert_eq!(w.step(0.0, idle, &none), (Now::default(), None));
         w.try_it(0.0);
@@ -742,14 +721,14 @@ mod tests {
     #[test]
     fn mobiglas_hides_the_boxes_but_not_the_call() {
         let mut w = Watch::default();
-        let all = Wishes { craft: Some(true), height: Some(5_000.0), pull_up: true };
+        let all = Wishes { craft: Some(true), height: Some(5_000.0), pull_up: true, soon: false };
         let s = ship();
         let seen = Seen { ship: Some(&s), in_view: true, sticks: [128; 4], pull: Some(3.0), ..Seen::default() };
         let (now, _) = w.step(0.0, seen, &all);
         assert!(now.craft.is_some() && now.ground.is_some() && now.pull.is_some());
         let (now, _) = w.step(0.1, Seen { in_view: false, ..seen }, &all);
         assert!(now.craft.is_none() && now.ground.is_none() && now.pull.is_some());
-        let (now, what) = w.step(0.2, seen, &Wishes { craft: None, height: None, pull_up: false });
+        let (now, what) = w.step(0.2, seen, &Wishes::default());
         assert_eq!((now, what), (Now::default(), None));
         let shown = sample(&all, false);
         assert!(shown.craft.is_some() && shown.ground.is_some() && shown.pull.is_some());

@@ -289,3 +289,21 @@ fn zoomed_in_a_vehicle_you_can_brake_and_fire_at_once() {
     let last = all.last().unwrap();
     assert!(last.keys.contains(&key("x")) && last.mouse == 1 && last.pad.buttons & 0x100 != 0, "{last:?}");
 }
+
+#[test]
+fn scanning_has_its_own_buttons_only_when_you_want_it() {
+    let scans = |r: &mut Rig| {
+        r.hold("r1", 0.4);
+        let mut all = r.hold("r1+r3", 0.1);
+        all.extend(r.hold("r1", 0.3));
+        r.hold("", 0.5);
+        sends(&all, "v")
+    };
+    let mut r = rig(Context::Ship, &["flying"]);
+    assert!(!scans(&mut r));
+    r.m.binds.extend(map::read(map::SCAN).unwrap());
+    assert!(scans(&mut r));
+    let mut r = rig(Context::Foot, &["weapon"]);
+    r.m.binds.extend(map::read(map::SCAN).unwrap());
+    assert!(!scans(&mut r));
+}

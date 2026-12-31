@@ -126,6 +126,9 @@ pub struct Clips {
     keys: [bool; 2],
     said: Option<(f64, String)>,
     presses: VecDeque<(Instant, String, String)>,
+    /// What saves itself: when, what it is of, and how many there were since the start.
+    due: Option<(f64, &'static str)>,
+    autos: u32,
     listed: f64,
     files: Vec<serde_json::Value>,
 }
@@ -177,7 +180,7 @@ impl Clips {
     }
 
     fn with(folder: PathBuf, work: Work) -> Self {
-        Clips { folder, work, line: None, now: Now::Off, keeping: None, again: f64::MIN, down: None, done: false, keys: [false; 2], said: None, presses: VecDeque::new(), listed: f64::MIN, files: Vec::new() }
+        Clips { folder, work, line: None, now: Now::Off, keeping: None, again: f64::MIN, down: None, done: false, keys: [false; 2], said: None, presses: VecDeque::new(), due: None, autos: 0, listed: f64::MIN, files: Vec::new() }
     }
 
     fn ask(&mut self, ask: Ask) {
@@ -214,6 +217,23 @@ impl Clips {
             Now::Recording(_) => self.say(t, "Recording already: hold to end it"),
             Now::Off => self.say(t, "The last 30 seconds are not kept: settings, page Clips"),
         }
+    }
+
+    /// Something worth a clip has just happened: it is saved `after` seconds, so that its end is in it.
+    pub fn moment(&mut self, t: f64, what: &'static str, after: f64) {
+        // The later one has both in it.
+        self.due = Some((t + after, what));
+    }
+
+    fn by_itself(&mut self, t: f64, most: u32) -> bool {
+        let Some((_, what)) = self.due.take_if(|d| t >= d.0) else { return false };
+        if self.now != Now::Keeping || self.autos >= most {
+            return false;
+        }
+        self.autos += 1;
+        self.ask(Ask::Save);
+        self.say(t, format!("Saving a clip: {what}"));
+        true
     }
 
     /// What was pressed and what went to the game for it, for the list beside the clip.
@@ -266,6 +286,8 @@ impl Clips {
             self.save(t);
         }
         step.tick |= wish.0 || wish.1;
+        // Nobody pressed for it, so nothing ticks.
+        self.by_itself(t, s.number("clips.auto_most") as u32);
         while let Some(told) = self.line.as_ref().and_then(|l| l.1.try_recv().ok()) {
             let lost = matches!(told, Told::Lost(_));
             match told {

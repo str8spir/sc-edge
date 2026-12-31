@@ -51,7 +51,7 @@ fn every_setting_the_app_reads_is_on_a_page() {
     for word in code.split('"') {
         let Some((page, key)) = word.split_once('.') else { continue };
         // "hud.toml", "hud.js" and "voice.bin" are files.
-        if !name(key) || ["toml", "js", "bin"].contains(&key) || !all.iter().any(|p| p.id == page) {
+        if !name(key) || ["toml", "js", "bin", "html", "css"].contains(&key) || !all.iter().any(|p| p.id == page) {
             continue;
         }
         read += 1;
@@ -70,7 +70,8 @@ fn every_control_does_something() {
             // A button's name comes as a command.
             "button" => code.contains(&format!("\"{}\" =>", c.key)) || code.contains(&format!("== \"{}\"", c.key)),
             // By its full name, or in the list of strengths.
-            _ => quoted(&id) || code.contains(&format!("(\"{}\", &mut", c.key)),
+            // The page of ideas is read by the last part of the name alone.
+            _ => quoted(&id) || id.starts_with("ideas.") && ["on", "text", "when"].iter().any(|r| code.contains(&format!("{r}(\"{}\")", c.key))) || code.contains(&format!("(\"{}\", &mut", c.key)),
         };
         if !done {
             idle.push(id);
@@ -101,7 +102,8 @@ fn defaults_fit_and_what_a_control_names_exists() {
         };
         assert!(fits, "{id}: {:?} is no value of its own {}", c.default, c.kind);
         assert!(c.base.is_empty() || code.contains(&format!("(\"{}\", ", c.base)), "{id}: nothing sets its base {}", c.base);
-        let scene = c.test == "feet" || sc_edge::demo::SCENES.iter().any(|s| s.name == c.test);
+        let idea = id.starts_with("ideas.") && (sc_edge::extras::shows::NAMES.contains(&c.test.as_str()) || sc_edge::tricks::TRIES.contains(&c.test.as_str()));
+        let scene = idea || id == "vr.visor" && c.test == "visor" || c.test == "feet" || sc_edge::demo::SCENES.iter().any(|s| s.name == c.test);
         assert!(c.test.is_empty() || scene, "{id}: no scene is called {}", c.test);
     }
     for t in pages().iter().flat_map(|p| &p.table) {
@@ -116,6 +118,10 @@ fn the_huds_choices_are_those_that_can_be_drawn() {
     let choices = |id: &str| all.iter().find(|s| s.0 == id).unwrap().1.options.clone();
     assert_eq!(choices("hud.design"), DESIGNS.map(|d| d.0));
     assert!(choices("hud.design").iter().all(|d| DESIGNS.iter().any(|x| x.0 == d && x.1 == Design::named(d))));
+    use sc_edge::draw::change::{CHANGES, FINISHES};
+    let sorted = |mut v: Vec<String>| { v.sort(); v };
+    assert_eq!(sorted(choices("hud.change")), sorted(CHANGES.iter().map(|c| c.0.to_owned()).collect()));
+    assert_eq!(sorted(choices("hud.finish")), sorted(FINISHES.iter().map(|c| c.0.to_owned()).collect()));
     let details: Vec<Detail> = choices("hud.detail").iter().map(|d| Detail::named(d)).collect();
     assert!(details.len() == 3 && (1..3).all(|i| !details[..i].contains(&details[i])), "two of the details are the same one");
 }

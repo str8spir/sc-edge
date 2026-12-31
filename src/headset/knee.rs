@@ -12,6 +12,9 @@ const HELD: Duration = Duration::from_secs(10);
 /// The canvas keeps one shape, so that OpenKneeboard's panel does not jump: as wide as a whole
 /// strip, with room above for the keyboard and alerts, the rest see-through, standing on the bottom.
 pub fn canvas(frame: &Frame) -> (usize, usize, Vec<u8>) {
+    if let Some(p) = frame.picture.as_ref().filter(|_| frame.visor) {
+        return (p.w, p.h, p.rgba.clone());
+    }
     let w = (frame.full.round() as usize).clamp(16, 4096);
     let h = w * 2 / 5;
     let mut rgba = vec![0; w * h * 4];
@@ -86,7 +89,8 @@ fn serve(mut stream: TcpStream, headset: &Headset, port: u16) {
             (Some(n) != have).then(|| (n, s.stage.frame()))
         };
         if let Some((n, frame)) = found {
-            return match png_of(&frame) {
+            // A kneeboard is flat: the bend is in the picture.
+            return match png_of(&frame.frame(|v| 0.05 + 0.2 * v.curve)) {
                 Ok(body) => reply(&mut stream, "200 OK", "image/png", &format!("X-Frame: {n}\r\n"), &body),
                 Err(_) => reply(&mut stream, "500 Internal Server Error", "text/plain", "", b"no picture"),
             };

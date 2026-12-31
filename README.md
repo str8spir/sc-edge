@@ -15,9 +15,9 @@
 
 **[Watch the full video (about 3 minutes, no sound)](docs/video/sc-edge-montage.mp4)** (made before 0.27.3)
 
-**New in 0.29.0, not yet tried on real hardware:** one single program with a Start and a Logs page, start with Windows, a clip recorder, an AI helper and a new way of reading the controller. Since 0.27.3 also: nine HUD designs, a HUD you can take apart, red alert, check lists and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
+**New in 0.30.0, not yet tried on real hardware:** one single program with a Start and a Logs page, start with Windows, a clip recorder, an AI helper and a new way of reading the controller. Since 0.27.3 also: nine HUD designs, a HUD you can take apart, red alert, check lists and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
 
-[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0290) · [Build](#build)
+[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0300) · [Build](#build)
 
 ## The story
 
@@ -133,6 +133,17 @@ One person plays with it on one PC. **(new)** marks what has not been tried in t
 - **SINK RATE** and **PULL UP** warnings with an alarm, felt in the grips and L2.
 - Parking-style landing beeps, and a HUD with weight that sways against your turns.
 
+### Extras (all new, each a switch that is off until you turn it on)
+
+- **Helmet visor for VR:** a HUD that wraps around you like the inside of a helmet, with the middle left free.
+- **Cards at the side:** who destroyed your ship, where your gear lies, what helps with an injury, a hauling run sheet, what to switch off to be seen from less far, and more.
+- **Instruments:** quantum jump arcs, a ship hologram, where a hit came from, warning lamps, your heartbeat, frost on the visor and a bobblehead.
+- A HUD that turns over in a fight and cracks where the ship is broken; three more finishes (worn, comic, ink); saved looks you can share.
+- **Phone panel:** your ship's state and large buttons on a phone or tablet in your home network.
+- **Logbook** of each evening's flights, jumps, landings and earnings, and clips that save themselves.
+
+Most have a Test button on page Ideas that shows them without the game.
+
 ### Moments (all new)
 
 - **Red alert:** with a missile on its way everything else fades and the decoy button stands large, with how many are left.
@@ -216,7 +227,7 @@ One person plays with it on one PC. **(new)** marks what has not been tried in t
 |---|---|
 | [m1ndgames/sc-api](https://github.com/m1ndgames/sc-api) and [poxin13/sc-shaker](https://github.com/poxin13/sc-shaker) | The D-BOX protocol and what its events mean |
 | [dualsense-companion](https://github.com/vingt-2/dualsense-companion) by vingt-2, [SAxense](https://github.com/egormanga/SAxense), dualwave and Nielk1's captures | The Bluetooth reports for haptics and speaker |
-| scunpacked | Weapon and ship data from the game |
+| scunpacked, and StarCitizenWiki's scunpacked-data | Weapon and ship data from the game |
 | [PetitCastor/inventory-tracker](https://github.com/PetitCastor/inventory-tracker) | Sample log lines for the tests |
 | [HidHide](https://github.com/nefarius/HidHide) and [ViGEmBus](https://github.com/nefarius/ViGEmBus) by Nefarius | Hiding the real pad, and the virtual one |
 | [Vosk](https://alphacephei.com/vosk) | Voice commands |
@@ -262,7 +273,7 @@ The voice files are downloaded when you press their button in the settings: Vosk
 Cross-building from Linux: add `--target x86_64-pc-windows-gnu` (needs `mingw-w64`).
 `cargo run --example preview <existing folder>` draws the HUD pictures without the game.
 
-## How to use it (version 0.29.0)
+## How to use it (version 0.30.0)
 
 ### Before the first start
 
@@ -339,6 +350,8 @@ To switch only this app's part off, set `dbox = false`.
   and a picture of your screen if you asked with one, go to the AI you picked, on your own account. The game's telemetry is only
   given to an AI that runs on your PC.
 - Your API keys are encrypted by Windows for your own account. The settings window and OpenKneeboard page are served to this PC only.
+- **Phone panel (off until you switch it on):** it then answers devices in your home network that have its address with the key in it.
+  Anyone who has that address can see the panel and, if its buttons are on, press them. You can make a new key at any time.
 - Voice is recognised on your PC. Proximity chat passes the pad's microphone to the game while you use it.
 - Clips stay on your PC. They record everything the PC plays, voice chat too, so ask your friends before you share one.
 - Your telemetry passphrase is kept in `sc-user\sc-edge.toml`. Do not share that file.

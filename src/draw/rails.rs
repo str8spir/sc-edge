@@ -58,6 +58,7 @@ pub(super) struct Row {
     pub(super) call: Option<[u8; 3]>,
     /// A click on the thing in your hand.
     item: bool,
+    known: bool,
 }
 
 /// What stands after a sign, outwards from it.
@@ -116,7 +117,7 @@ impl Row {
     /// With little said, only these get their words. A layer is held to see what is in it.
     fn speaks(&self, detail: Detail) -> bool {
         // A count is news too: decoys and noise left.
-        detail != Detail::Quiet || self.lead || self.lit.is_some() || self.on().is_some() || self.call.is_some() || self.item || self.parts[0].label.contains(':')
+        detail != Detail::Quiet && !self.known || self.lead || self.lit.is_some() || self.on().is_some() || self.call.is_some() || self.item || self.parts[0].label.contains(':')
     }
 
     /// The words while part `lit` is pressed, no wider than `room`: what the button does first, then what
@@ -427,7 +428,7 @@ pub(super) fn rows(p: &Panel) -> Vec<Row> {
             let b = one.buttons;
             let down = if one.either { p.down & b != 0 } else { b != 0 && p.down & b == b };
             let lit = down.then(|| pressed_part(&one, p.long & b == b));
-            Row { buttons: b, set, either: one.either, lead, layer: None, mark: one.parts[0].mark, lit, call: None, item: false, parts: one.parts }
+            Row { buttons: b, set, either: one.either, lead, layer: None, mark: one.parts[0].mark, lit, call: None, item: false, known: one.known, parts: one.parts }
         })
         .collect();
     for t in p.legend.iter().filter(|t| t.buttons != 0) {
@@ -438,7 +439,7 @@ pub(super) fn rows(p: &Panel) -> Vec<Row> {
             let b = buttons::bit(n);
             if !all.iter().any(|r| r.set == b) {
                 let lit = (p.down & b != 0).then_some(0);
-                all.push(Row { buttons: b, set: b, either: false, lead: false, parts: vec![Part { how: "", label: label.into(), mark: None }], layer: None, mark: None, lit, call: None, item: true });
+                all.push(Row { buttons: b, set: b, either: false, lead: false, parts: vec![Part { how: "", label: label.into(), mark: None }], layer: None, mark: None, lit, call: None, item: true, known: false });
             }
         }
     }
@@ -466,7 +467,7 @@ fn layer(all: &mut Vec<Row>, t: &Tab) {
                 r.lit = Some(at);
             }
         }
-        None => all.push(Row { buttons: t.buttons, set: t.buttons, either: false, lead: false, parts: vec![part], layer: Some(0), mark: None, lit: t.active.then_some(0), call: None, item: false }),
+        None => all.push(Row { buttons: t.buttons, set: t.buttons, either: false, lead: false, parts: vec![part], layer: Some(0), mark: None, lit: t.active.then_some(0), call: None, item: false, known: false }),
     }
 }
 
@@ -535,7 +536,7 @@ fn empty(wide: f32, scale: f32) -> Canvas {
 /// The maker's edges and the colour, and the two sides' rows.
 fn dress(fonts: &Fonts, p: &Panel) -> (Maker, [u8; 3], [Vec<[Option<Row>; LINES]>; 2]) {
     let flying = fonts.maker.filter(|_| p.tone != crate::hud::Tone::Alert);
-    let look = fonts.maker.unwrap_or(Maker { colour: fonts.look.accent(p.accent), cut: (9.0, 5.0), round: 0.0 });
+    let look = fonts.maker.unwrap_or(Maker { colour: fonts.look.accent(p.accent), cut: (9.0, 5.0), round: 0.0, code: "" });
     let accent = flying.map_or_else(|| fonts.look.accent(p.accent), |m| m.colour);
     let (right, left): (Vec<Row>, Vec<Row>) = rows(p).into_iter().partition(|r| right_hand(r.set));
     (look, accent, [columns(left, 0), columns(right, 1)])

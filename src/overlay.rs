@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 pub use crate::draw::Shown;
+use crate::extras::stage as extra;
 
 /// The boxes, each of which comes and goes by itself.
 pub const STRIP: usize = 0;
@@ -22,10 +23,25 @@ pub const MORE: usize = 8;
 pub const CRAFT: usize = 9;
 pub const HEIGHT: usize = 10;
 pub const CALL: usize = 11;
-pub const SLOTS: usize = 12;
-pub const NAMES: [&str; SLOTS] = ["buttons", "chat", "presses", "alerts", "keyboard", "left", "right", "popups", "more", "craft", "height", "call"];
+/// The cards and instruments of the page "Ideas", in the order of extras/stage.rs from here on.
+pub const EXTRAS: usize = 12;
+pub const CARDS: usize = EXTRAS + extra::CARDS;
+pub const TITLE: usize = EXTRAS + extra::NAME;
+pub const ARCS: usize = EXTRAS + extra::ARCS;
+pub const SIDE: usize = EXTRAS + extra::SIDE;
+pub const LAMPS: usize = EXTRAS + extra::LAMPS;
+pub const SCALES: usize = EXTRAS + extra::SCALES;
+pub const AIM: usize = EXTRAS + extra::AIM;
+pub const TAPE: usize = EXTRAS + extra::TAPE;
+/// Over the whole screen, under everything else.
+pub const MIST: usize = EXTRAS + extra::MIST;
+pub const SLOTS: usize = EXTRAS + extra::BOXES;
+pub const NAMES: [&str; SLOTS] = [
+    "buttons", "chat", "presses", "alerts", "keyboard", "left", "right", "popups", "more", "craft", "height", "call",
+    "cards", "title", "arcs", "gadgets", "lamps", "scales", "aim", "tape", "mist",
+];
 /// The boxes that lean with the HUD as you turn.
-pub const LEANS: [usize; 7] = [STRIP, LEFT, RIGHT, POPUPS, MORE, CRAFT, HEIGHT];
+pub const LEANS: [usize; 11] = [STRIP, LEFT, RIGHT, POPUPS, MORE, CRAFT, HEIGHT, CARDS, SIDE, LAMPS, TAPE];
 /// The HUD's own, in the order of `draw::PARTS`.
 pub const HUD: [usize; 4] = [STRIP, LEFT, RIGHT, MORE];
 
@@ -59,12 +75,20 @@ pub struct Layout {
     /// The design that is up, as its places are named, and how it stands.
     look: String,
     pub stand: Stand,
+    /// The craft you are in, while each has an arrangement of its own.
+    craft: String,
 }
 
+/// The boxes that are not about your craft: they stand where they stand in all of them.
+const EVERYWHERE: [usize; 5] = [CHAT, PRESSES, ALERT, KEYBOARD, MIST];
+
 impl Layout {
-    /// The design that is up now.
-    pub fn show(&mut self, design: &str, stand: Stand) {
+    /// The design that is up now, and the class of your craft if that has places of its own.
+    pub fn show(&mut self, design: &str, stand: Stand, craft: &str) {
         self.stand = stand;
+        if self.craft != craft {
+            self.craft = craft.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        }
         let apart = !matches!(stand, Stand::Whole | Stand::Rails);
         let name = if apart { format!("{design}-apart") } else { design.to_owned() };
         if self.look != name {
@@ -72,12 +96,21 @@ impl Layout {
         }
     }
 
+    /// What a box's place is called: in this craft, if it has its own.
     fn name(&self, slot: usize) -> String {
+        if self.craft.is_empty() || EVERYWHERE.contains(&slot) {
+            return self.usual(slot);
+        }
+        let look = if HUD.contains(&slot) { self.look.as_str() } else { "" };
+        format!("{look}@{}.{}", self.craft, NAMES[slot])
+    }
+
+    fn usual(&self, slot: usize) -> String {
         if HUD.contains(&slot) && !self.look.is_empty() { format!("{}.{}", self.look, NAMES[slot]) } else { NAMES[slot].to_owned() }
     }
 
     fn own(&self, slot: usize) -> Option<Spot> {
-        self.spots.get(&self.name(slot)).copied()
+        self.spots.get(&self.name(slot)).or_else(|| self.spots.get(&self.usual(slot))).copied()
     }
 
     /// Where a box was put, if it was.
@@ -98,7 +131,8 @@ impl Layout {
         if self.stand == Stand::Whole {
             return self.spot(STRIP).map_or(1.0, |s| s.zoom);
         }
-        self.spots.get(&format!("{}.all", self.look)).or_else(|| self.spots.get(NAMES[STRIP])).map_or(1.0, |s| s.zoom)
+        let craft = self.spots.get(&format!("{}@{}.all", self.look, self.craft)).filter(|_| !self.craft.is_empty());
+        craft.or_else(|| self.spots.get(&format!("{}.all", self.look))).or_else(|| self.spots.get(NAMES[STRIP])).map_or(1.0, |s| s.zoom)
     }
 
     /// How large a box is shown beside its picture.
@@ -135,7 +169,8 @@ impl Layout {
             return self.resize(STRIP, by, at, screen);
         }
         let zoom = (self.all() + by).clamp(0.5, 2.0);
-        self.spots.insert(format!("{}.all", self.look), Spot { middle: 0.0, edge: 0.0, zoom });
+        let name = if self.craft.is_empty() { format!("{}.all", self.look) } else { format!("{}@{}.all", self.look, self.craft) };
+        self.spots.insert(name, Spot { middle: 0.0, edge: 0.0, zoom });
     }
 
     /// Reads a saved layout: a line a box, "name middle edge zoom". Older ones have places in pixels of this screen.
@@ -163,9 +198,47 @@ impl Layout {
     }
 }
 
-/// The chat and the alerts hang from their top edge, the others stand on their bottom one.
+/// Left, top, right, bottom.
+pub type Edges = [i32; 4];
+
+/// So near, a box that you move goes the rest by itself.
+const REACH: i32 = 14;
+/// What is left between two boxes side by side.
+const GAP: i32 = 8;
+
+/// How much further a box should go to line up with the screen or with another box: edge to edge, middle to middle,
+/// or right beside it.
+pub fn snap(own: Edges, others: &[Edges], (sw, sh): (i32, i32)) -> (i32, i32) {
+    let near = |to: &mut Option<i32>, by: i32| {
+        if by.abs() <= REACH && to.is_none_or(|b| by.abs() < b.abs()) {
+            *to = Some(by);
+        }
+    };
+    let along = |low: usize, high: usize, size: i32| {
+        let (a, b) = (own[low], own[high]);
+        let mut best = None;
+        for by in [12 - a, size - 12 - b, size / 2 - (a + b) / 2] {
+            near(&mut best, by);
+        }
+        // The other direction decides whether a box is a neighbour at all.
+        let (across_low, across_high) = (1 - low, 5 - high);
+        for o in others {
+            for by in [o[low] - a, o[high] - b, (o[low] + o[high]) / 2 - (a + b) / 2] {
+                near(&mut best, by);
+            }
+            if own[across_low] < o[across_high] + REACH && own[across_high] > o[across_low] - REACH {
+                near(&mut best, o[high] + GAP - a);
+                near(&mut best, o[low] - GAP - b);
+            }
+        }
+        best.unwrap_or(0)
+    };
+    (along(0, 2, sw), along(1, 3, sh))
+}
+
+/// The chat, the alerts and the cards hang from their top edge, the others stand on their bottom one.
 pub fn hangs(slot: usize) -> bool {
-    slot == CHAT || slot == ALERT
+    matches!(slot, CHAT | ALERT | CARDS | LAMPS)
 }
 
 /// How much of the bottom of the screen the strip takes, `top` being where it begins: wherever you put it, the
@@ -196,6 +269,15 @@ pub fn unmoved(slot: usize, corner: &str, stand: Stand, (sw, sh): (i32, i32), (w
         (CRAFT, _) => return (sw / 2 - sh * 21 / 100, sh - 28 - strip),
         (HEIGHT, _) => return (sw / 2 + sh * 21 / 100, sh - 28 - strip),
         (CALL, _) => return (sw / 2, sh * 33 / 100),
+        // Above the left hand, below the chat over the right one, and what belongs to the view in its middle.
+        (CARDS, _) => return (margin + w / 2 + 14, sh * 9 / 100),
+        (SIDE, _) => return (sw - margin - w / 2 - 14, sh * 46 / 100),
+        (TITLE, _) => return (sw / 2, sh * 29 / 100),
+        (ARCS, _) => return (sw / 2 + sh * 52 / 100, sh * 40 / 100 + h / 2),
+        (LAMPS, _) => return (sw / 2, sh * 6 / 100),
+        (SCALES | AIM, _) => return (sw / 2, sh / 2 + h / 2),
+        (TAPE, _) => return (margin + w / 2 + 6, sh * 56 / 100 + h / 2),
+        (MIST, _) => return (sw / 2, sh),
         _ => {}
     }
     match corner {
@@ -235,7 +317,7 @@ pub fn across() -> Option<f32> {
     None
 }
 #[cfg(not(windows))]
-pub fn show(_design: &str, _stand: Stand) {}
+pub fn show(_design: &str, _stand: Stand, _craft: &str) {}
 
 #[cfg(not(windows))]
 pub fn start(_slot: usize, _corner: &str, _shown: Shown) {}
@@ -243,6 +325,12 @@ pub fn start(_slot: usize, _corner: &str, _shown: Shown) {}
 pub fn keep_in(_file: std::path::PathBuf) {}
 #[cfg(not(windows))]
 pub fn edit(_on: bool) {}
+#[cfg(not(windows))]
+pub fn snaps(_on: bool) {}
+#[cfg(not(windows))]
+pub fn size() -> (usize, usize) {
+    (1920, 1080)
+}
 #[cfg(not(windows))]
 pub fn unseen(_on: bool) -> bool {
     false
@@ -259,7 +347,7 @@ pub fn lean(_x: i32, _y: i32, _moving: bool) {}
 pub fn nudge(_dx: i32, _dy: i32, _zoom: f32) {}
 
 #[cfg(windows)]
-pub use win::{across, clear, edit, keep_in, lean, lift, nudge, reset, show, unseen};
+pub use win::{across, clear, edit, keep_in, lean, lift, nudge, reset, show, size, snaps, unseen};
 
 #[cfg(windows)]
 pub fn start(slot: usize, corner: &str, shown: Shown) {
@@ -272,7 +360,7 @@ pub fn start(slot: usize, corner: &str, shown: Shown) {
 
 #[cfg(windows)]
 mod win {
-    use super::{hangs, unmoved, Layout, Shown, Stand, CALL, CRAFT, HEIGHT, HUD, LEANS, MORE, POPUPS, SLOTS, STRIP};
+    use super::{hangs, unmoved, Layout, Shown, Stand, AIM, ARCS, CALL, CARDS, CRAFT, HEIGHT, HUD, LEANS, MIST, MORE, POPUPS, SIDE, SLOTS, STRIP, TITLE};
     use std::path::PathBuf;
     use std::ptr::{null, null_mut};
     use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::SeqCst};
@@ -284,6 +372,7 @@ mod win {
 
     static SHOWN: [OnceLock<(Shown, String)>; SLOTS] = [const { OnceLock::new() }; SLOTS];
     static EDIT: AtomicBool = AtomicBool::new(false);
+    static SNAPS: AtomicBool = AtomicBool::new(false);
     static LAYOUT: Mutex<Option<Layout>> = Mutex::new(None);
     static FILE: OnceLock<PathBuf> = OnceLock::new();
     /// How much of the bottom the strip takes now, for the boxes that sit on it; and the part above it, while that
@@ -341,6 +430,12 @@ mod win {
         unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) }
     }
 
+    /// The screen's size in pixels.
+    pub fn size() -> (usize, usize) {
+        let (w, h) = screen();
+        (w.max(1) as usize, h.max(1) as usize)
+    }
+
     /// The file the layout is read from and saved to.
     pub fn keep_in(file: PathBuf) {
         if let Ok(text) = std::fs::read_to_string(&file) {
@@ -361,16 +456,21 @@ mod win {
     /// Every box back where the app puts it.
     pub fn reset() {
         let mut l = layout();
-        let (look, stand) = (l.look.clone(), l.stand);
-        *l = Layout { look, stand, ..Layout::default() };
+        let (look, stand, craft) = (l.look.clone(), l.stand, l.craft.clone());
+        *l = Layout { look, stand, craft, ..Layout::default() };
         if let Some(f) = FILE.get() {
             let _ = std::fs::remove_file(f);
         }
     }
 
     /// The design that is up now, whose places are used and changed.
-    pub fn show(design: &str, stand: Stand) {
-        layout().show(design, stand);
+    pub fn show(design: &str, stand: Stand, craft: &str) {
+        layout().show(design, stand, craft);
+    }
+
+    /// Whether a box you move lines up with the others.
+    pub fn snaps(on: bool) {
+        SNAPS.store(on, SeqCst);
     }
 
     /// Moves the HUD, in as many parts as it is, or changes its size, without the mouse.
@@ -425,6 +525,9 @@ mod win {
     fn place(l: &Layout, slot: usize) -> Option<(i32, i32, i32, i32)> {
         let (_, w, h) = picture_size(slot)?;
         let (zoom, (sw, sh)) = (l.zoom(slot), screen());
+        if slot == MIST {
+            return Some((sw / 2, sh, sw, sh));
+        }
         let (w, h) = ((w as f32 * zoom) as i32, (h as f32 * zoom) as i32);
         let (x, y) = l.spot(slot).map_or_else(|| home(l, slot, (w, h)), |s| ((s.middle * sw as f32).round() as i32, (s.edge * sh as f32).round() as i32));
         Some((x, y, w, h))
@@ -484,8 +587,15 @@ mod win {
     fn usual(slot: usize) -> u32 {
         match slot {
             POPUPS => 16,
-            CRAFT | HEIGHT | CALL => 25,
+            CRAFT | HEIGHT | CALL | CARDS | TITLE | ARCS | SIDE | AIM => 25,
             _ => 40,
+        }
+    }
+
+    fn idle(slot: usize) -> u32 {
+        match slot {
+            STRIP | super::LEFT | super::RIGHT | MORE | POPUPS | CALL | AIM => 40,
+            _ => 100,
         }
     }
 
@@ -508,7 +618,7 @@ mod win {
                 REFUSED.store(true, SeqCst);
             }
         }
-        let editing = EDIT.load(SeqCst);
+        let editing = EDIT.load(SeqCst) && st.slot != MIST;
         if editing != st.editing {
             st.editing = editing;
             let ex = GetWindowLongPtrW(window, GWL_EXSTYLE);
@@ -519,15 +629,20 @@ mod win {
             return;
         }
         let leans = LEANS.contains(&st.slot) && !editing;
-        let every = if leans && LEANING.load(SeqCst) { 16 } else { usual(st.slot) };
-        if every != st.every {
-            st.every = every;
-            SetTimer(window, 1, every, None);
-        }
         let l = layout();
         let placed = picture_size(st.slot).and_then(|p| place(&l, st.slot).map(|at| (p.0, at)));
         let by_itself = l.spot(st.slot).is_none();
         drop(l);
+        let every = match placed {
+            Some(_) if leans && LEANING.load(SeqCst) => 16,
+            Some(_) => usual(st.slot),
+            // With nothing to show it is enough to look now and then.
+            None => idle(st.slot),
+        };
+        if every != st.every {
+            st.every = every;
+            SetTimer(window, 1, every, None);
+        }
         let Some((n, (middle, edge, w, h))) = placed else {
             ShowWindow(window, SW_HIDE);
             match st.slot {
@@ -560,7 +675,8 @@ mod win {
         // Raised only when something changes, and now and then: boxes that keep raising over each other flicker.
         st.ticks += 1;
         if !same || st.ticks % 50 == 0 {
-            SetWindowPos(window, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            // What lies over the whole view stays under the others.
+            SetWindowPos(window, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | if st.slot == MIST { SWP_NOZORDER } else { 0 });
         }
         // Only moved, it keeps what is on it.
         if st.seen != n || hidden || st.size != (w, h) {
@@ -589,6 +705,22 @@ mod win {
             WM_ENTERSIZEMOVE => {
                 st.moving = true;
                 0
+            }
+            // On its way, the rectangle Windows is about to move it to may be put right.
+            WM_MOVING if st.editing && SNAPS.load(SeqCst) => {
+                if let Some(r) = (l as *mut RECT).as_mut() {
+                    let own = [r.left, r.top, r.right, r.bottom];
+                    let others: Vec<_> = {
+                        let l = layout();
+                        (0..SLOTS).filter(|s| *s != st.slot && *s != MIST).filter_map(|s| place(&l, s).map(|(x, edge, w, h)| {
+                            let y = if hangs(s) { edge } else { edge - h };
+                            [x - w / 2, y, x - w / 2 + w, y + h]
+                        })).collect()
+                    };
+                    let (x, y) = super::snap(own, &others, screen());
+                    (r.left, r.right, r.top, r.bottom) = (r.left + x, r.right + x, r.top + y, r.bottom + y);
+                }
+                1
             }
             WM_EXITSIZEMOVE => {
                 let mut l = layout();
@@ -688,12 +820,12 @@ mod tests {
     #[test]
     fn a_layout_is_saved_and_read_back() {
         let mut all = Layout::default();
-        all.show("keys", Stand::Apart);
+        all.show("keys", Stand::Apart, "");
         all.put(RIGHT, (3300, 1600), SCREEN);
         all.resize(RIGHT, 0.2, (3300, 1600), SCREEN);
         all.put(CHAT, (3000, 40), SCREEN);
         let mut again = Layout::read(&all.write(), (1920, 1080));
-        again.show("keys", Stand::Apart);
+        again.show("keys", Stand::Apart, "");
         let (a, b) = (all.spot(RIGHT).unwrap(), again.spot(RIGHT).unwrap());
         assert!((a.middle - b.middle).abs() < 0.001 && (a.edge - b.edge).abs() < 0.001 && (b.zoom - 1.2).abs() < 0.001, "{a:?} {b:?}");
         assert!(again.spot(CHAT).is_some() && again.spot(LEFT).is_none());
@@ -703,40 +835,70 @@ mod tests {
     }
 
     #[test]
+    fn a_box_you_move_lines_up() {
+        let other = [1000, 1800, 1400, 2000];
+        let go = |own: Edges| snap(own, &[other], SCREEN);
+        assert_eq!(go([1010, 1500, 1210, 1600]), (-10, 0), "left to left");
+        assert_eq!(go([1412, 1805, 1612, 1905]), (-4, -5), "beside it, with a gap, and top to top");
+        assert_eq!(go([1700, 1000, 2130, 1100]), (5, 0), "the middle of the screen");
+        assert_eq!(go([20, 5, 120, 105]), (-8, 7), "the screen's edges");
+        assert_eq!(go([600, 700, 650, 750]), (0, 0));
+        assert_eq!(go([1412, 100, 1612, 200]), (0, 0), "far above it is no neighbour");
+    }
+
+    #[test]
+    fn a_ship_can_have_its_own_places() {
+        let mut l = Layout::default();
+        l.show("keys", Stand::Apart, "");
+        l.put(LEFT, (500, 1800), SCREEN);
+        l.put(CARDS, (300, 200), SCREEN);
+        l.show("keys", Stand::Apart, "DRAK_Cutter");
+        assert_eq!(l.spot(LEFT).map(|s| s.middle), Some(500.0 / 3840.0), "until it has its own it stands as everywhere");
+        l.put(LEFT, (900, 1800), SCREEN);
+        l.put(CARDS, (600, 200), SCREEN);
+        l.resize_all(0.3, (0, 0), SCREEN);
+        let mut l = Layout::read(&l.write(), SCREEN);
+        l.show("keys", Stand::Apart, "DRAK_Cutter");
+        assert!((l.spot(LEFT).unwrap().middle - 900.0 / 3840.0).abs() < 0.001 && (l.spot(CARDS).unwrap().middle - 600.0 / 3840.0).abs() < 0.001 && (l.zoom(LEFT) - 1.3).abs() < 0.01);
+        l.show("keys", Stand::Apart, "AEGS_Gladius");
+        assert!((l.spot(LEFT).unwrap().middle - 500.0 / 3840.0).abs() < 0.001 && (l.spot(CARDS).unwrap().middle - 300.0 / 3840.0).abs() < 0.001 && (l.zoom(LEFT) - 1.0).abs() < 0.01);
+    }
+
+    #[test]
     fn a_layout_from_before_stays_as_it_looked() {
         // Pixels of the screen, one HUD for all designs, sides only for the rails.
         let mut l = Layout::read("buttons 1920 2000 1.30\nright 3330 1500 1.10\npopups 1920 1700 1.00\n", SCREEN);
-        l.show("compact", Stand::Whole);
+        l.show("compact", Stand::Whole, "");
         assert_eq!((l.spot(STRIP).unwrap().middle, l.zoom(STRIP)), (0.5, 1.3));
         assert!((l.zoom(POPUPS) - 1.3).abs() < 0.001);
-        l.show("rails", Stand::Rails);
+        l.show("rails", Stand::Rails, "");
         assert!((l.zoom(RIGHT) - 1.43).abs() < 0.001 && (l.zoom(LEFT) - 1.3).abs() < 0.001 && (l.zoom(STRIP) - 1.3).abs() < 0.001);
         assert!((l.spot(RIGHT).unwrap().edge * 2160.0 - 1500.0).abs() < 0.1);
-        l.show("orbit", Stand::Apart);
+        l.show("orbit", Stand::Apart, "");
         assert!(l.spot(RIGHT).is_none(), "another design's sides stand where the app puts them");
     }
 
     #[test]
     fn each_design_keeps_its_own_places() {
         let mut l = Layout::default();
-        l.show("keys", Stand::Whole);
+        l.show("keys", Stand::Whole, "");
         l.put(STRIP, (1000, 2000), SCREEN);
-        l.show("keys", Stand::Apart);
+        l.show("keys", Stand::Apart, "");
         assert!(l.spot(STRIP).is_none(), "in parts it is another arrangement");
         l.put(LEFT, (500, 1000), SCREEN);
-        l.show("orbit", Stand::Apart);
+        l.show("orbit", Stand::Apart, "");
         assert!(l.spot(LEFT).is_none());
-        l.show("keys", Stand::Apart);
+        l.show("keys", Stand::Apart, "");
         assert!(l.spot(LEFT).is_some());
         l.put(PRESSES, (1925, 1000), SCREEN);
-        l.show("compact", Stand::Whole);
+        l.show("compact", Stand::Whole, "");
         assert_eq!(l.spot(PRESSES).unwrap().middle, 0.5, "the other boxes are the same for all, and find the middle");
     }
 
     #[test]
     fn all_parts_grow_together_and_each_by_itself() {
         let mut l = Layout::default();
-        l.show("cluster", Stand::Apart);
+        l.show("cluster", Stand::Apart, "");
         l.resize(LEFT, 0.5, (500, 1000), SCREEN);
         l.resize_all(0.2, (0, 0), SCREEN);
         assert!((l.zoom(LEFT) - 1.8).abs() < 0.001 && (l.zoom(RIGHT) - 1.2).abs() < 0.001 && (l.zoom(POPUPS) - 1.2).abs() < 0.001);
@@ -745,7 +907,7 @@ mod tests {
             l.resize_all(0.2, (0, 0), SCREEN);
         }
         assert_eq!(l.zoom(RIGHT), 2.0);
-        l.show("core", Stand::Whole);
+        l.show("core", Stand::Whole, "");
         l.resize_all(-0.1, (1920, 2148), SCREEN);
         assert!((l.zoom(STRIP) - 0.9).abs() < 0.001);
     }

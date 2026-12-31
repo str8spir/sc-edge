@@ -64,6 +64,7 @@ pub const OPTIONS: &[Row] = &[
     own("rumble \u{2212}", "rumble-down"),
     own("gyro aim", "gyro"),
     own("hide HUD", "hud"),
+    own("clear cards", "clear"),
     own("reset buttons", "reset"),
 ];
 

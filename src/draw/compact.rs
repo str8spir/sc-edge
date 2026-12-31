@@ -21,9 +21,15 @@ pub struct Maker {
     /// Top left and bottom right, then the other two.
     pub(super) cut: (f32, f32),
     pub(super) round: f32,
+    /// The first letters of its ships' classes.
+    pub(super) code: &'static str,
 }
 
 impl Maker {
+    pub fn code(&self) -> &'static str {
+        self.code
+    }
+
     pub fn colour(&self) -> [u8; 3] {
         self.colour
     }
@@ -31,8 +37,10 @@ impl Maker {
 
 /// By the ship's class name in the game's data, such as "DRAK_Cutter".
 pub fn maker(class: &str) -> Option<Maker> {
-    let m = |colour, cut, round| Some(Maker { colour, cut, round });
-    match class.split('_').next().unwrap_or("") {
+    let m = |colour, cut, round| Some(Maker { colour, cut, round, code: "" });
+    let code = ["DRAK", "ANVL", "ORIG", "AEGS", "RSI", "CRUS", "MISC", "ARGO", "CNOU", "MRAI", "KRIG", "GRIN", "TMBL", "ESPR", "VNCL", "GLSN", "XIAN", "XNAA", "GAMA", "BANU"];
+    let code = code.into_iter().find(|c| class.split('_').next() == Some(c))?;
+    let made = match code {
         "DRAK" => m([255, 178, 26], (2.0, 11.0), 0.0),
         "ANVL" => m([183, 211, 106], (9.0, 9.0), 0.0),
         "ORIG" => m([214, 226, 255], (0.0, 0.0), 16.0),
@@ -52,7 +60,8 @@ pub fn maker(class: &str) -> Option<Maker> {
         "XIAN" | "XNAA" | "GAMA" => m([96, 236, 176], (0.0, 0.0), 13.0),
         "BANU" => m([230, 166, 96], (0.0, 0.0), 11.0),
         _ => None,
-    }
+    };
+    made.map(|m| Maker { code, ..m })
 }
 
 const CW: f32 = 172.0;
@@ -118,7 +127,7 @@ fn cell(cv: &mut Canvas, fonts: &Fonts, p: &Panel, one: &Pill, sign: usize, r: [
     let on = one.parts[0].mark.is_some_and(|m| m.on && !m.assumed);
     let calling = p.glow.filter(|g| g.0 & one.buttons == one.buttons);
     // A count is news too: decoys and noise left.
-    let quiet = fonts.detail == Detail::Quiet && !pressed && !on && calling.is_none() && !part.label.contains(':');
+    let quiet = (fonts.detail == Detail::Quiet || one.known) && !pressed && !on && calling.is_none() && !part.label.contains(':');
     if quiet {
         return mark(cv, fonts, sign, x + 4.0, y + h / 2.0);
     }
@@ -305,7 +314,7 @@ pub fn parts(fonts: &Fonts, p: &Panel, scale: f32, split: bool) -> Parts {
     let above = HIGH + 20.0;
     let high = above + cluster + 8.0 + room;
     let flying = fonts.maker.filter(|_| p.tone != crate::hud::Tone::Alert);
-    let look = fonts.maker.unwrap_or(Maker { colour: fonts.look.accent(p.accent), cut: (7.0, 7.0), round: 0.0 });
+    let look = fonts.maker.unwrap_or(Maker { colour: fonts.look.accent(p.accent), cut: (7.0, 7.0), round: 0.0, code: "" });
     let accent = flying.map_or_else(|| fonts.look.accent(p.accent), |m| m.colour);
 
     // Content stands on the bottom line.

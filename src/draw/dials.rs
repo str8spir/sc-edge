@@ -15,6 +15,8 @@ const PITCH: f32 = 24.0;
 const ARC: f32 = 110.0;
 const DISC: f32 = 80.0;
 const GAUGE: (f32, f32) = (71.5, 76.5);
+/// Between the instrument and the arc: the room for a rim of liquid.
+pub(super) const RIM: (f32, f32) = (83.0, 97.0);
 const TAG: f32 = 21.0;
 const GROUND: u8 = 200;
 const GREEN: [u8; 3] = [70, 230, 130];
@@ -291,7 +293,7 @@ fn over_line(fonts: &Fonts, look: &Look, rows: &[Row], draw: Option<(&mut Canvas
 pub fn draw(fonts: &Fonts, p: &Panel, scale: f32, split: bool) -> Parts {
     let flying = fonts.maker.filter(|_| p.tone != crate::hud::Tone::Alert);
     let accent = flying.map_or_else(|| fonts.look.accent(p.accent), |m| m.colour);
-    let look = Look { maker: fonts.maker.unwrap_or(Maker { colour: accent, cut: (5.0, 5.0), round: 0.0 }), accent };
+    let look = Look { maker: fonts.maker.unwrap_or(Maker { colour: accent, cut: (5.0, 5.0), round: 0.0, code: "" }), accent };
     let look = Look { maker: Maker { cut: (look.maker.cut.0.min(6.0), look.maker.cut.1.min(6.0)), ..look.maker }, ..look };
     let core = fonts.design == Design::Core;
     let (sides, over) = sorted(p);

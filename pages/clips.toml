@@ -15,6 +15,45 @@ help = "Films all the time the game runs, with the graphics card's own video enc
 default = false
 
 [[section]]
+title = "Clips that save themselves"
+help = "Only while the last 30 seconds are kept ready. Each has what led up to it."
+
+[[section.control]]
+key = "auto_fight"
+type = "toggle"
+label = "After a fight"
+help = "One that went on for more than a few shots, eight seconds after the last."
+default = false
+
+[[section.control]]
+key = "auto_jump"
+type = "toggle"
+label = "After a quantum jump"
+default = false
+
+[[section.control]]
+key = "auto_landing"
+type = "toggle"
+label = "After a landing"
+default = false
+
+[[section.control]]
+key = "auto_lost"
+type = "toggle"
+label = "When you die or lose your ship"
+default = false
+
+[[section.control]]
+key = "auto_most"
+type = "slider"
+label = "At most, until the app is started again"
+min = 1
+max = 50
+step = 1
+unit = "clips"
+default = 10
+
+[[section]]
 title = "The picture"
 
 [[section.control]]

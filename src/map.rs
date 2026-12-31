@@ -315,6 +315,15 @@ pub fn timing(text: &str) -> Result<Timing, String> {
 }
 
 pub const OWN: &str = include_str!("controls.toml");
+/// A row that is only there when you switch it on. The key is the game's own unless you gave it another.
+pub const SCAN: &str = r#"
+[[bind]]
+b = "r1+r3"
+do = "key:v"
+t = "scanning"
+in = ["ship"]
+game = "seat_general/v_toggle_scan_mode"
+"#;
 const PLACES: [&str; 28] = ["vr", "contacts", "mobiglas", "starmap", "aiming", "inventory", "melee", "grenade", "pen", "item", "hands", "foot", "ship", "turret", "car", "eva", "menu", "seated", "safe", "weapon", "medical", "tool", "tractor", "mining", "salvage", "scanning", "missiles", "quantum"];
 
 pub fn read(text: &str) -> Result<Vec<Bind>, String> {
@@ -730,6 +739,16 @@ fn round_stick(x: u8, y: u8, curve: f32) -> (f32, f32) {
     }
     let speed = ((far - 0.12) / 0.88).min(1.0).powf(curve);
     (x / far * speed, y / far * speed)
+}
+
+/// What became of a command for one of a switch's two ways.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Told {
+    Sent,
+    /// It is that way already.
+    Already,
+    /// Its key only switches over, and nobody knows how it stands: nothing was pressed.
+    Unknown,
 }
 
 impl Mapper {
@@ -1195,22 +1214,25 @@ impl Mapper {
     }
 
     /// A command said for one of a switch's two ways: `cmd` is the game's name for just that, `is` how the switch
-    /// stands as far as known, `to` how it is to be. `false` when it is that way already.
-    pub fn say_way(&mut self, t: f64, (text, game): (&str, &str), cmd: &str, is: Option<bool>, to: bool) -> bool {
+    /// stands as far as known, `to` how it is to be.
+    pub fn say_way(&mut self, t: f64, (text, game): (&str, &str), cmd: &str, is: Option<bool>, to: bool) -> Told {
         if is == Some(to) {
-            return false;
+            return Told::Already;
         }
         if self.off {
-            return true;
+            return Told::Sent;
         }
         if self.direct.contains(cmd) {
             // Its key is a switch: pressed in its place only where that surely ends up the right way.
             let instead = act(text).filter(|_| is.is_some()).unwrap_or(Act::Nothing);
             self.orders.push((cmd.to_owned(), instead));
+        } else if is.is_none() {
+            // The key would switch it on as readily as off.
+            return Told::Unknown;
         } else {
             self.say(t, text, game);
         }
-        true
+        Told::Sent
     }
 
     /// How far the triggers are pulled, as far as it counts.

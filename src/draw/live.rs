@@ -26,6 +26,8 @@ pub struct Craft {
     pub lamps: Vec<(&'static str, bool)>,
     /// The tanks are shown elsewhere.
     pub no_tanks: bool,
+    /// Each tank has a mark where it will stand in a minute.
+    pub soon: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -49,8 +51,8 @@ pub struct Look {
 }
 
 impl Look {
-    fn maker(&self) -> Maker {
-        self.fonts.maker.unwrap_or(Maker { colour: self.accent, cut: (6.0, 6.0), round: 0.0 })
+    pub(super) fn maker(&self) -> Maker {
+        self.fonts.maker.unwrap_or(Maker { colour: self.accent, cut: (6.0, 6.0), round: 0.0, code: "" })
     }
 }
 
@@ -64,7 +66,7 @@ const WEDGE: (f32, f32) = (47.0, 65.0);
 const TUBE: [[f32; 4]; 2] = [[20.0, 34.0, 18.0, 112.0], [CRAFT.0 - 38.0, 34.0, 18.0, 112.0]];
 
 /// A craft seen from above, by its kind: half of it from nose to tail, in units about its middle.
-fn outline(kind: Option<Category>) -> Vec<(f32, f32)> {
+pub(super) fn outline(kind: Option<Category>) -> Vec<(f32, f32)> {
     use Category::*;
     let half: &[(f32, f32)] = match kind {
         Some(Hauler | Industrial) => &[(0.0, -36.0), (9.0, -31.0), (12.0, -16.0), (17.0, -10.0), (18.0, 6.0), (30.0, 12.0), (30.0, 24.0), (17.0, 26.0), (14.0, 35.0), (0.0, 33.0)],
@@ -193,22 +195,23 @@ pub fn craft(look: &Look, ground: &Picture, c: &Craft, l: &Levels, w: &Wave, t: 
     let mut pic = ground.clone();
     let s = look.scale;
     let flat = |_: usize| 0.0;
-    let mut fill = |shape: Shape, (level, was): (f32, f32), colour: [u8; 3], seed: f32, thick: f32| {
-        pour(&mut pic, s, (0.0, 0.0), &Vessel { shape, level, was, colour, seed, thick, within: false }, w, &flat);
+    let mut fill = |shape: Shape, (level, was): (f32, f32), colour: [u8; 3], seed: f32, thick: f32, soon: Option<f32>| {
+        pour(&mut pic, s, (0.0, 0.0), &Vessel { shape, level, was, colour, seed, thick, within: false, soon, paper: look.finish == change::Finish::Ink }, w, &flat);
     };
     if !c.off {
         for (n, (shape, _)) in faces(c).enumerate() {
-            fill(shape, l.faces[n], hue(look.accent, l.faces[n].0), n as f32 + 1.0, 0.72);
+            fill(shape, l.faces[n], hue(look.accent, l.faces[n].0), n as f32 + 1.0, 0.72, None);
         }
     }
     if c.hull.is_some() {
         let v = l.hull.0;
-        fill(Shape::Hull { at: AT, corners: outline(c.kind) }, l.hull, if v < 0.25 { RED } else if v < 0.5 { AMBER } else { [150, 190, 215] }, 6.0, 0.62);
+        fill(Shape::Hull { at: AT, corners: outline(c.kind) }, l.hull, if v < 0.25 { RED } else if v < 0.5 { AMBER } else { [150, 190, 215] }, 6.0, 0.62, None);
     }
     if !c.no_tanks {
         for (n, (v, own)) in [(c.hydrogen, HYDROGEN), (c.quantum, QUANTUM)].into_iter().enumerate() {
             if v.is_some() {
-                fill(Shape::Tube(TUBE[n]), l.tanks[n], hue(own, l.tanks[n].0), 11.0 + n as f32, 0.80);
+                let soon = c.minutes[n].filter(|m| c.soon && *m <= 30).map(|m| l.tanks[n].0 * (1.0 - 1.0 / f32::from(m).max(1.0)));
+                fill(Shape::Tube(TUBE[n]), l.tanks[n], hue(own, l.tanks[n].0), 11.0 + n as f32, 0.80, soon);
             }
         }
     }
@@ -224,7 +227,7 @@ pub fn craft(look: &Look, ground: &Picture, c: &Craft, l: &Levels, w: &Wave, t: 
                     let far = WEDGE.1 + 1.0 + (1.0 - k) * 9.0;
                     vessel(&mut cv, &Shape::Wedge { at, to, half: half * 0.8, r: (far, far + 1.6) }, WHITE, (k * 180.0) as u8, None);
                 }
-            } else if v < 0.02 && (t * 1.6).fract() < 0.6 {
+            } else if v < 0.02 && crate::beat::of(t * 1.6) < 0.6 {
                 vessel(&mut cv, &shape, RED, 230, Some(2.2));
             }
         }
@@ -369,7 +372,7 @@ fn pad(look: &Look, g: &Ground, tick: f32, t: f32) -> Picture {
         cv.line((ax - 4.5, ay + 0.5), (ax, ay + 5.0), 2.2, colour);
         cv.line((ax + 4.5, ay + 0.5), (ax, ay + 5.0), 2.2, colour);
     }
-    if g.gear_up && (t * 1.6).fract() < 0.65 {
+    if g.gear_up && crate::beat::of(t * 1.6) < 0.65 {
         let w = width(&f.bold, "GEAR UP", 14.0) + 20.0;
         cv.round([x - w / 2.0, 173.0, w, 22.0], 4.0, 4.0, RED, 255, None);
         centred(&mut cv, &f.bold, x, 189.0, "GEAR UP", 14.0, INK);
@@ -424,14 +427,14 @@ pub fn call(look: &Look, secs: f32, t: f32) -> Picture {
     let full = bad && (t * 2.0).fract() < 0.5;
     let wide = width(&f.word, words, size) + 150.0;
     let (top, high) = if bad { (8.0, 100.0) } else { (24.0, 72.0) };
-    let m = Maker { colour, cut: (16.0, 16.0), round: 0.0 };
+    let m = Maker { colour, cut: (16.0, 16.0), round: 0.0, code: "" };
     let plate = [x - wide / 2.0, top, wide, high];
     cv.bitten(plate, m, if full { colour } else { PILL }, if full { 235 } else { 190 }, None, &[]);
     cv.bitten(plate, m, colour, 255, Some(if bad { 4.0 } else { 2.4 }), &[]);
     let ink = if full { INK } else { colour };
     centred(&mut cv, &f.word, x, top + high / 2.0 + size * 0.35, words, size, ink);
     // Arrows that climb on both sides.
-    let k = (t * 1.6).fract();
+    let k = crate::beat::of(t * 1.6);
     for side in [-1.0, 1.0] {
         let ax = x + side * (wide / 2.0 - 36.0);
         for n in 0..3 {
@@ -486,3 +489,35 @@ pub fn together(below: &[Picture], above: Option<Picture>, gap: usize) -> Option
     }
     Some(all)
 }
+/// A picture in another size, each pixel the mean of those it covers.
+pub fn shrunk(p: &Picture, k: f32) -> Picture {
+    if (k - 1.0).abs() < 0.01 {
+        return p.clone();
+    }
+    let (w, h) = (((p.w as f32 * k) as usize).max(1), ((p.h as f32 * k) as usize).max(1));
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        let (y0, y1) = (y * p.h / h, ((y + 1) * p.h / h).max(y * p.h / h + 1).min(p.h));
+        for x in 0..w {
+            let (x0, x1) = (x * p.w / w, ((x + 1) * p.w / w).max(x * p.w / w + 1).min(p.w));
+            let mut sum = [0u32; 4];
+            for yy in y0..y1 {
+                for c in p.rgba[(yy * p.w + x0) * 4..(yy * p.w + x1) * 4].chunks_exact(4) {
+                    let a = u32::from(c[3]);
+                    (0..3).for_each(|i| sum[i] += u32::from(c[i]) * a);
+                    sum[3] += a;
+                }
+            }
+            let n = ((y1 - y0) * (x1 - x0)) as u32;
+            rgba.extend([sum[0], sum[1], sum[2]].map(|v| v.checked_div(sum[3]).unwrap_or(0) as u8));
+            rgba.push((sum[3] / n.max(1)) as u8);
+        }
+    }
+    Picture { w, h, rgba }
+}
+
+/// The same, made smaller only if it is wider than `most`.
+pub fn fit(p: &Picture, most: usize) -> std::borrow::Cow<'_, Picture> {
+    if p.w <= most { std::borrow::Cow::Borrowed(p) } else { std::borrow::Cow::Owned(shrunk(p, most as f32 / p.w as f32)) }
+}
+

@@ -193,15 +193,20 @@ pub fn add_icon(user: &Path, name: &str, data: &[u8]) -> Result<(), String> {
     if !plain(name) {
         return Err("a name of letters, digits, - and _".to_owned());
     }
+    is_picture(data)?;
+    let folder = user.join("icons");
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    std::fs::write(folder.join(format!("{}.png", name.to_lowercase())), data).map_err(|e| e.to_string())
+}
+
+/// A whole PNG, no larger than needed.
+pub fn is_picture(data: &[u8]) -> Result<(), String> {
     let mut reader = png::Decoder::new(data).read_info().map_err(|e| format!("not a PNG: {e}"))?;
     let (w, h) = (reader.info().width, reader.info().height);
     if w == 0 || h == 0 || w > 512 || h > 512 {
         return Err("at most 512 by 512".to_owned());
     }
-    reader.next_frame(&mut vec![0; reader.output_buffer_size()]).map_err(|e| format!("not a whole PNG: {e}"))?;
-    let folder = user.join("icons");
-    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    std::fs::write(folder.join(format!("{}.png", name.to_lowercase())), data).map_err(|e| e.to_string())
+    reader.next_frame(&mut vec![0; reader.output_buffer_size()]).map(drop).map_err(|e| format!("not a whole PNG: {e}"))
 }
 
 /// Every file of yours, as it is: the code of what you changed.

@@ -51,6 +51,14 @@ pub struct Ship {
     pub engines_off: bool,
     pub weapons_off: bool,
     pub shields_off: bool,
+    /// The power plants, where the craft tells of its power at all.
+    pub power: Option<bool>,
+    /// What sends out a signature and can be switched off: shields, sensors, coolers, life support, guns.
+    pub runs: [bool; 5],
+    /// Degrees of the compass, only where there is one: near a planet.
+    pub heading: Option<f32>,
+    /// How hard the air shakes the stick, 0 to 1.
+    pub shaker: f32,
     pub weapons: Vec<Weapon>,
     pub decoys: Option<u32>,
     pub noise: Option<u32>,
@@ -141,7 +149,31 @@ pub struct Snapshot {
     /// Whether the air here can be breathed without a helmet.
     pub breathable: Option<bool>,
     pub crime: u32,
+    /// Degrees Celsius outside the suit and of your body, the latter with how warm it is when all is well.
+    pub outside: Option<f32>,
+    pub warmth: Option<(f32, f32)>,
+    pub radiation: f32,
+    /// Where you are, the outermost first, as the game names it. Empty while it does not say.
+    pub places: Vec<String>,
+    /// Whose law holds here; `None` for nobody's, or while the place is not known.
+    pub law: Option<String>,
+    /// Your own handle, to tell your name in the log from another's. Never shown or written anywhere.
+    pub handle: String,
+    /// aUEC on your account.
+    pub money: Option<i64>,
+    /// What happened since the last frame.
+    pub events: Events,
     pub ship: Option<Ship>,
+}
+
+/// Things that happen once.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Events {
+    pub died: bool,
+    pub downed: bool,
+    pub respawned: bool,
+    pub seated: bool,
+    pub left: bool,
 }
 
 /// The game sends f32::MAX where it has no value.
@@ -167,6 +199,11 @@ pub fn read(f: &v1::TelemetryStreamResponse) -> Snapshot {
             s.health = share(&v.health);
             (s.oxygen, s.hunger, s.thirst) = (share(&v.oxygen), share(&v.hunger), share(&v.thirst));
             s.drugs = v.intoxication_level;
+            s.warmth = v.body_temperature.as_ref().filter(|g| real(g.max) > 20.0).map(|g| (real(g.current), real(g.max)));
+        }
+        if let Some(e) = &actor.environment {
+            s.outside = Some(e.external_temperature).filter(|t| t.is_finite() && (-273.2..5_000.0).contains(t));
+            s.radiation = real(e.ambient_radiation_rate).max(0.0);
         }
         s.breathable = actor.environment.as_ref().map(|e| e.breathable_atmosphere);
         if let Some(a) = &actor.state {
@@ -180,7 +217,23 @@ pub fn read(f: &v1::TelemetryStreamResponse) -> Snapshot {
             s.seat = a.seat_name.clone();
             s.mode = a.operator_mode.unwrap_or(0);
             s.armistice = a.location.as_ref().is_some_and(|l| l.armistice_zone);
+            if let Some(l) = &a.location {
+                let name = |n: &v1::LocationName| if n.display_name.is_empty() { n.id.clone() } else { n.display_name.clone() };
+                s.places = l.hierarchy.iter().map(name).filter(|n| !n.is_empty()).collect();
+                s.law = l.jurisdiction.as_ref().map(name).filter(|n| !n.is_empty());
+            }
+            s.money = Some(a.uec_balance).filter(|m| *m > 0);
+            s.handle = a.player_name.clone();
         }
+    }
+    for e in f.events.iter().flat_map(|e| &e.events) {
+        use v1::game_event::GameEventType::*;
+        let e = e.r#type;
+        s.events.died |= e == ActorDead as i32;
+        s.events.downed |= e == ActorDowned as i32;
+        s.events.respawned |= e == ActorRespawn as i32;
+        s.events.seated |= e == ActorEnterSeat as i32;
+        s.events.left |= e == ActorLeaveSeat as i32;
     }
     s.ship = f.vehicle.as_ref().and_then(|v| v.state.as_ref()).map(|v| {
         let flight = v.flight.unwrap_or_default();
@@ -233,6 +286,10 @@ pub fn read(f: &v1::TelemetryStreamResponse) -> Snapshot {
             engines_off: v.power.as_ref().is_some_and(|p| !p.engines),
             weapons_off: v.power.as_ref().is_some_and(|p| !p.weapons),
             shields_off: v.power.as_ref().is_some_and(|p| !p.shield_generators),
+            power: v.power.as_ref().map(|p| p.powerplants),
+            runs: v.power.as_ref().map_or([true; 5], |p| [p.shield_generators, p.sensors, p.coolers, p.life_support, p.weapons]),
+            heading: dials.is_some().then_some(d.heading).filter(|h| h.is_finite() && (0.0..=360.0).contains(h) && (d.altitude.is_some() || d.atmospheric_density > 0.0)),
+            shaker: f.force_feedback.as_ref().map_or(0.0, |x| part(x.stick_shaker)),
             weapons: guns.iter().map(|w| Weapon { name: w.name.clone(), powered: w.is_powered, selected: w.contained_in_preset }).collect(),
             decoys: count(v1::countermeasures::CountermeasureType::Decoy),
             noise: count(v1::countermeasures::CountermeasureType::Noise),

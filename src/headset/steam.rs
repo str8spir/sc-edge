@@ -1,7 +1,7 @@
 //! The HUD as a SteamVR overlay: a picture SteamVR lays over whatever runs in it.
 //! Nothing goes into the game. It needs the game to run through SteamVR, and openvr_api.dll beside the app.
 
-use super::{stage::Frame, texture::Textures, Headset, Options};
+use super::{stage::Next, texture::Textures, visor, Headset, Options};
 use std::ffi::{c_char, c_void, CStr};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
@@ -21,6 +21,7 @@ const CREATE: usize = 1;
 const DESTROY: usize = 3;
 const SORT_ORDER: usize = 20;
 const WIDTH: usize = 22;
+const CURVE: usize = 24;
 const ON_DEVICE: usize = 35;
 const SHOW: usize = 43;
 const HIDE: usize = 44;
@@ -82,6 +83,12 @@ fn pose(o: Options, above: f32) -> [f32; 12] {
     [1.0, 0.0, 0.0, 0.0, 0.0, c, s, -o.below + c * above, 0.0, -s, c, -o.distance - s * above]
 }
 
+/// The visor goes around you at one distance, tipped about your eyes.
+fn around(o: Options) -> [f32; 12] {
+    let (s, c) = (-o.visor.up.to_radians()).sin_cos();
+    [1.0, 0.0, 0.0, 0.0, 0.0, c, s, -s * o.distance, 0.0, -s, c, -c * o.distance]
+}
+
 /// One stay in SteamVR, until it closes, fails or is switched off.
 unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<(), String> {
     let mut error = 0;
@@ -105,7 +112,7 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
     headset.lock().steamvr_state = "showing in SteamVR".into();
     say("Headset: the HUD is ready in SteamVR.");
     let (mut seen, mut placed) = (u64::MAX, None);
-    let mut size = (1.0f32, 0usize, 0usize, 1usize);
+    let mut size = (1.0f32, 0usize, 0usize, 1usize, false);
     let mut sent = Instant::now();
     let mut told = false;
     let mut textures = match Textures::new(card(api)) {
@@ -124,7 +131,7 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
                 return Ok(());
             }
         }
-        let (options, new): (Options, Option<Frame>) = {
+        let (options, new): (Options, Option<Next>) = {
             let mut s = headset.lock();
             let n = s.stage.version(Instant::now());
             // Not more than thirty pictures a second.
@@ -140,10 +147,11 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
             return Ok(());
         }
         let mut picture = None;
-        if let Some(f) = new {
+        // The headset itself bends the visor; the picture is only a little taller at its sides.
+        if let Some(f) = new.map(|n| n.frame(|v| 0.05 + 0.12 * (1.0 - v.curve))) {
             match f.picture {
                 Some(p) => {
-                    size = (f.full, p.w, p.h, f.base);
+                    size = (f.full, p.w, p.h, f.base, f.visor);
                     picture = Some(p);
                 }
                 None => {
@@ -152,14 +160,20 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
             }
         }
         // Set before the picture is shown, so that it never appears in the old place.
-        let (full, w, h, base) = size;
+        let (full, w, h, base, wraps) = size;
         let metre = options.width / full.max(1.0);
         let above = (h as f32 - if base == 0 { h } else { base } as f32) * metre / 2.0;
-        let now = (pose(options, above), w.max(1) as f32 * metre);
+        let now = if wraps {
+            let (wide, curve) = visor::size(&options.visor, options.distance);
+            (around(options), wide, curve)
+        } else {
+            (pose(options, above), w.max(1) as f32 * metre, 0.0)
+        };
         // Not before the first picture: there is nothing to place yet.
         if h > 0 && placed != Some(now) {
             call!(table, ON_DEVICE, fn(u64, u32, *const [f32; 12]) -> i32, handle, 0, &now.0);
             call!(table, WIDTH, fn(u64, f32) -> i32, handle, now.1);
+            call!(table, CURVE, fn(u64, f32) -> i32, handle, now.2);
             placed = Some(now);
         }
         if let Some(mut p) = picture {

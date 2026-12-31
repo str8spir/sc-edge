@@ -3,7 +3,7 @@
 //! so that every design has them.
 
 use super::things::{Flight, Which};
-use super::Picture;
+use super::{moves, Picture};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Change {
@@ -22,9 +22,28 @@ pub enum Change {
     Spring,
     /// At once.
     Still,
+    /// Turns over like a card.
+    Flip,
+    /// Falls in and clatters.
+    Drop,
+    /// One passes softly over the other.
+    Glide,
+    /// Two halves come together and lock.
+    Lock,
+    /// Rises from behind an edge.
+    Rise,
+    /// A lens snaps in.
+    Lens,
+    /// Spreads like ink through paper.
+    Ink,
+    /// The way the things of the ship's maker move: `of_maker` says which of these.
+    Maker,
 }
 
-pub const CHANGES: [(&str, Change); 7] = [("fade", Change::Fade), ("sweep", Change::Sweep), ("slide", Change::Slide), ("unfold", Change::Unfold), ("glitch", Change::Glitch), ("spring", Change::Spring), ("still", Change::Still)];
+pub const CHANGES: [(&str, Change); 15] = [
+    ("fade", Change::Fade), ("sweep", Change::Sweep), ("slide", Change::Slide), ("unfold", Change::Unfold), ("glitch", Change::Glitch), ("spring", Change::Spring), ("still", Change::Still),
+    ("flip", Change::Flip), ("drop", Change::Drop), ("glide", Change::Glide), ("lock", Change::Lock), ("rise", Change::Rise), ("lens", Change::Lens), ("ink", Change::Ink), ("maker", Change::Maker),
+];
 
 impl Change {
     pub fn named(name: &str) -> Change {
@@ -39,7 +58,29 @@ impl Change {
             Change::Sweep | Change::Glitch => 0.32,
             Change::Unfold => 0.34,
             Change::Spring => 0.42,
+            Change::Lens => 0.34,
+            Change::Glide | Change::Lock | Change::Rise | Change::Maker => 0.38,
+            Change::Flip | Change::Drop => 0.46,
+            Change::Ink => 0.55,
             Change::Still => 0.0,
+        }
+    }
+
+    /// How the things of a ship's maker move, by the first letters of its class; on foot they fade.
+    pub fn of_maker(self, code: Option<&str>) -> Change {
+        if self != Change::Maker {
+            return self;
+        }
+        match code.unwrap_or("") {
+            "" => Change::Fade,
+            "DRAK" | "ARGO" | "GRIN" | "GLSN" | "TMBL" => Change::Drop,
+            "ORIG" | "CRUS" => Change::Glide,
+            "ANVL" | "KRIG" | "MRAI" => Change::Lock,
+            "AEGS" | "RSI" => Change::Rise,
+            "MISC" | "CNOU" => Change::Slide,
+            // The strangers' things do not move like ours.
+            "ESPR" | "VNCL" | "XIAN" | "XNAA" | "GAMA" | "BANU" => Change::Ink,
+            _ => Change::Sweep,
         }
     }
 
@@ -57,6 +98,13 @@ impl Change {
             Change::Unfold => unfold(&onto(old, new.w, new.h), new, k, light),
             Change::Glitch => glitch(&onto(old, new.w, new.h), new, k, light),
             Change::Spring => Flight::new(old, new, Which::Whole).spring(k, light),
+            Change::Flip => moves::flip(&onto(old, new.w, new.h), new, k, light),
+            Change::Drop => moves::drop(&onto(old, new.w, new.h), new, k, light),
+            Change::Glide | Change::Maker => moves::glide(&onto(old, new.w, new.h), new, k),
+            Change::Lock => moves::lock(&onto(old, new.w, new.h), new, k, light),
+            Change::Rise => moves::rise(&onto(old, new.w, new.h), new, k, light),
+            Change::Lens => moves::lens(&onto(old, new.w, new.h), new, k, light),
+            Change::Ink => moves::spread(&onto(old, new.w, new.h), new, k),
         }
     }
 }
@@ -89,7 +137,7 @@ pub(super) fn over(top: Pixel, under: Pixel) -> Pixel {
     [mix(0), mix(1), mix(2), all as u8]
 }
 
-fn paint(w: usize, h: usize, f: impl Fn(i32, i32) -> Pixel) -> Picture {
+pub(super) fn paint(w: usize, h: usize, f: impl Fn(i32, i32) -> Pixel) -> Picture {
     let mut rgba = vec![0; w * h * 4];
     for (n, px) in rgba.chunks_exact_mut(4).enumerate() {
         px.copy_from_slice(&f((n % w) as i32, (n / w) as i32));
@@ -177,7 +225,7 @@ fn unfold(old: &Picture, new: &Picture, k: f32, light: [u8; 3]) -> Picture {
 }
 
 /// A number of its own for each line and moment, the same every time.
-fn dice(a: i32, b: i32) -> f32 {
+pub(super) fn dice(a: i32, b: i32) -> f32 {
     let mut n = (a as u32).wrapping_mul(374_761_393).wrapping_add((b as u32).wrapping_mul(668_265_263));
     n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177);
     f32::from(((n ^ (n >> 16)) & 0xFFFF) as u16) / 65535.0
@@ -225,9 +273,15 @@ pub enum Finish {
     Hologram,
     /// No dark at all, only words and signs with their shadow.
     Bare,
+    /// A screen with years of service behind it.
+    Worn,
+    /// Cut out like the panels of a comic.
+    Comic,
+    /// Brush and ink on washed paper.
+    Ink,
 }
 
-pub const FINISHES: [(&str, Finish); 4] = [("solid", Finish::Solid), ("glass", Finish::Glass), ("hologram", Finish::Hologram), ("bare", Finish::Bare)];
+pub const FINISHES: [(&str, Finish); 7] = [("solid", Finish::Solid), ("glass", Finish::Glass), ("hologram", Finish::Hologram), ("bare", Finish::Bare), ("worn", Finish::Worn), ("comic", Finish::Comic), ("ink", Finish::Ink)];
 
 impl Finish {
     pub fn named(name: &str) -> Finish {
@@ -237,6 +291,9 @@ impl Finish {
     pub fn put(self, p: Picture, scale: f32) -> Picture {
         let (ground, shadow, glow) = match self {
             Finish::Solid => return p,
+            Finish::Worn => return moves::worn(p, scale),
+            Finish::Comic => return moves::comic(p, scale),
+            Finish::Ink => return moves::ink(p, scale),
             Finish::Glass => (0.5, 0.6, 0.0),
             Finish::Hologram => (0.32, 0.5, 0.5),
             Finish::Bare => (0.0, 0.85, 0.0),
@@ -278,7 +335,7 @@ impl Finish {
 }
 
 /// Softened by `r` pixels: the mean along the rows, then down the columns.
-fn blur(v: &[u8], w: usize, h: usize, r: usize) -> Vec<u8> {
+pub(super) fn blur(v: &[u8], w: usize, h: usize, r: usize) -> Vec<u8> {
     let along = |from: &[u8], n: usize, step: usize, start: usize, to: &mut [u8]| {
         let mut sum: u32 = (0..r.min(n)).map(|i| u32::from(from[start + i * step])).sum();
         for i in 0..n {
@@ -364,7 +421,8 @@ mod tests {
             let q = f.put(p.clone(), 1.0);
             assert_eq!((q.w, q.h), (p.w, p.h));
             assert!(word(&q) > 140, "{name}");
-            assert!(f == Finish::Solid || ground(&q) < 140, "{name}: {}", ground(&q));
+            // The three that are things of their own keep a ground.
+            assert!(matches!(f, Finish::Solid | Finish::Worn | Finish::Comic | Finish::Ink) || ground(&q) < 140, "{name}: {}", ground(&q));
         }
         assert!(ground(&Finish::Bare.put(p.clone(), 1.0)) < 6);
     }

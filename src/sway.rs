@@ -143,7 +143,12 @@ pub fn start(scale: f32, lean: fn(i32, i32, bool)) {
             let weight = WEIGHT.load(Relaxed) as f32 / 100.0;
             let ((x, y), moves) = hangs.step(secs, now(), weight);
             lean((x * scale).round() as i32, (y * scale).round() as i32, moves);
-            std::thread::sleep(std::time::Duration::from_millis(if moves { 12 } else { 40 }));
+            std::thread::sleep(std::time::Duration::from_millis(match weight {
+                _ if moves => 12,
+                w if w > 0.0 => 40,
+                // Switched off: only now and then a look at whether it still is.
+                _ => 250,
+            }));
         }
     });
 }

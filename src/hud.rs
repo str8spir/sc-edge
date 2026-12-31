@@ -23,11 +23,13 @@ pub struct Chip {
     pub label: String,
     /// Whether the thing it switches is on, where that is known or guessed.
     pub mark: Option<Mark>,
+    /// You know it by now: its sign is enough.
+    pub known: bool,
 }
 
 impl Chip {
     pub fn new(buttons: Buttons, how: &str, label: &str) -> Chip {
-        Chip { buttons, either: false, how: how.to_owned(), id: label.to_owned(), label: label.to_owned(), mark: None }
+        Chip { buttons, either: false, how: how.to_owned(), id: label.to_owned(), label: label.to_owned(), mark: None, known: false }
     }
 
     /// Says something else from now on, and is something else.
@@ -66,6 +68,7 @@ pub struct Facts {
     pub engines: Option<bool>,
     pub guns: Option<bool>,
     pub shields: Option<bool>,
+    pub power: Option<bool>,
     pub decoys: Option<u32>,
     pub noise: Option<u32>,
     pub gear: Option<bool>,
@@ -194,6 +197,7 @@ pub fn switched(id: &str, f: &Facts) -> Option<bool> {
         "engines" => f.engines,
         "guns" => f.guns,
         "shields" => f.shields,
+        "power" => f.power,
         "doors" => f.doors,
         "wings" => f.wings,
         "vtol" => f.vtol,
@@ -427,6 +431,8 @@ pub struct Panel {
     pub bars: Vec<(&'static str, u8, u8)>,
     /// A missile is on its way: only the countermeasures stay, large.
     pub alarm: bool,
+    /// Turned over for a fight.
+    pub fight: bool,
     /// The ship whose seat you took just now, and whether you sit in one.
     pub boot: Option<crate::moments::Boot>,
     pub flying: bool,
@@ -434,6 +440,8 @@ pub struct Panel {
     pub gauges: Vec<(&'static str, u8)>,
     /// What the dials hold, left and right, in percent.
     pub tanks: [Option<(&'static str, u8)>; 2],
+    /// Where each will stand in a minute, at the rate of late.
+    pub soon: [Option<u8>; 2],
     /// The ship's shield faces in percent: front, back, left, right; or front, back; or one.
     pub faces: Vec<u8>,
     /// How far the hold of the button now down is, in eighths.

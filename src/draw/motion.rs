@@ -150,7 +150,7 @@ fn alarm(fonts: &Fonts, p: &Panel, scale: f32) -> Vec<Tile> {
         }
         Tile { key: key(one), words: cv.pic, slant: None, large: true, accent: RED, call, far: None, line: 0 }
     }).collect();
-    let word = Pill { buttons: 0, either: false, parts: vec![Part { how: "", label: "Missile incoming".to_owned(), mark: None }] };
+    let word = Pill { buttons: 0, either: false, parts: vec![Part { how: "", label: "Missile incoming".to_owned(), mark: None }], known: false };
     let mut cv = Canvas::new((pill_width(fonts, &word, 0) * scale).ceil() as usize, (HIGH * scale).round() as usize, scale);
     pill_words(&mut cv, fonts, &word, 0, 0.0, 0.0, RED, None);
     all.push(Tile { key: DANGER, words: cv.pic, slant: None, large: false, accent: RED, call, far: None, line: 1 });

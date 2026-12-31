@@ -9,6 +9,7 @@ const HINTS = {
   compact: "Laid out like the controller", keys: "Two dials with the buttons on them", orbit: "Round keys on a thin ring", core: "One instrument, every button about it", cluster: "An instrument for each hand",
   ring: "Two dials with pictures", line: "One bar at the bottom", rails: "Two columns at the sides", strip: "The rows you had before",
   "finish-solid": "Dark behind every word", "finish-glass": "More of the game shows", "finish-hologram": "Drawn in light", "finish-bare": "Only words and signs",
+  "finish-worn": "A screen with years of service", "finish-comic": "Cut out, with thick edges", "finish-ink": "Brush and ink on paper",
   "detail-quiet": "Signs only, words when they matter", "detail-compact": "Signs with short words", "detail-full": "Hold and double press as well",
 };
 let shown = "weapon", ship = SHIPS[0][0], real = false;
@@ -108,6 +109,31 @@ export default async function (root, app, page) {
       el("div", { className: "bar" }, word, use, el("button", { onclick: () => word.value.trim() && save("icons", word.value.trim().toLowerCase(), use.value) }, "Use")), rules);
   }
 
+  /** Whole looks: kept here, given away as a file, and taken from one. */
+  async function wardrobe() {
+    const list = el("div"), name = el("input", { type: "text", placeholder: "Name, e.g. Night flight", "aria-label": "Name of the look", maxLength: 40 });
+    const did = async (what, words) => { const all = await app.call("look", what); show(all); h = await app.call("hud"); redraw.forEach((fn) => fn()); app.toast(words); };
+    const give = async () => {
+      const file = new Blob([JSON.stringify(await app.call("look"), null, 1)], { type: "application/json" });
+      const a = el("a", { href: URL.createObjectURL(file), download: `${name.value.trim() || "SC Edge look"}.json` });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    };
+    const file = el("input", { type: "file", accept: "application/json,.json", hidden: true, onchange: async () => {
+      const f = file.files[0];
+      file.value = "";
+      if (!f) return;
+      let look;
+      try { look = JSON.parse(await f.text()); } catch { app.toast("That file is not a look."); return; }
+      await did({ do: "take", look }, "The look is on. What you had is kept as \"before\".");
+    } });
+    const show = (all) => list.replaceChildren(...(all.length ? all.map((n) => el("div", { className: "row check" }, el("i", { className: "lamp", "aria-hidden": "true" }), el("div", { className: "name" }, el("b", {}, n === "before" ? "What you had before" : n)),
+      el("div", { className: "extra" }, el("button", { onclick: () => did({ do: "wear", name: n }, "The look is on.") }, "Put on"), el("button", { onclick: () => did({ do: "forget", name: n }, "Deleted.") }, "Delete")))) : [el("p", { className: "help" }, "None kept yet.")]));
+    show(await app.call("looks"));
+    return el("section", { className: "wide" }, el("h3", {}, "Your looks"), el("p", { className: "help" }, "Everything on this page in one: designs, finish, size, colours, pictures. Where the parts stand on your screen is not in it."),
+      el("div", { className: "bar" }, name, el("button", { onclick: () => (name.value.trim() ? did({ do: "keep", name: name.value.trim() }, "Kept.") : name.focus()) }, "Keep what I have now"), el("button", { onclick: give }, "Save as a file"), el("button", { onclick: () => file.click() }, "Take from a file"), file), list);
+  }
+
   if (app.classic) {
     const picture = el("img", { className: "preview", alt: "Preview of the HUD", src: address() });
     const again = () => (picture.src = address());
@@ -185,6 +211,6 @@ export default async function (root, app, page) {
   const all = page.section.flatMap((s) => s.control);
   const rest = page.section.map((s) => ({ ...s, control: s.control.filter((c) => !byPicture.includes(c.key)) })).filter((s) => s.control.length);
   root.append(el("section", { className: "wide look" }, cases, stage, size(), byPicture.map((k) => all.find((c) => c.key === k)).filter(Boolean).map(pictured)),
-    el("div", { className: "sections" }, rest.map((s) => app.section(page, s)), colours()), tiles(), pictures(), ...page.table.map((t) => app.grid(page, t)));
+    el("div", { className: "sections" }, rest.map((s) => app.section(page, s)), colours()), await wardrobe(), tiles(), pictures(), ...page.table.map((t) => app.grid(page, t)));
   await paint();
 }

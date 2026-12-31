@@ -3,6 +3,62 @@ title = "VR"
 order = 40
 
 [[section]]
+title = "Helmet visor"
+help = "A HUD of its own for VR: it wraps around you like the inside of your helmet, with everything along the edges and the middle free. It comes down and starts up as you put the helmet on, and fades as you take it off."
+
+[[section.control]]
+key = "visor"
+type = "toggle"
+label = "Use the visor in VR"
+default = false
+test = "visor"
+
+[[section.control]]
+key = "visor_wide"
+type = "slider"
+label = "How far it reaches around you"
+default = 95
+min = 60
+max = 130
+step = 5
+unit = "°"
+
+[[section.control]]
+key = "visor_curve"
+type = "slider"
+label = "Curve"
+help = "At 100 every part is as far from your eyes as the middle."
+default = 80
+min = 0
+max = 100
+step = 5
+unit = "%"
+
+[[section.control]]
+key = "visor_up"
+type = "slider"
+label = "Higher or lower"
+default = 0
+min = -15
+max = 15
+step = 1
+unit = "°"
+
+[[section.control]]
+key = "visor_rim"
+type = "toggle"
+label = "Lines along the visor's rim"
+default = true
+
+[[section.control]]
+key = "visor_without"
+type = "choice"
+label = "Without the helmet"
+help = "Warnings always come through."
+default = "nothing"
+options = ["nothing", "plain"]
+
+[[section]]
 title = "SteamVR"
 help = "The HUD floats in front of you in any game that runs through SteamVR."
 

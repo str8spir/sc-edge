@@ -1,0 +1,303 @@
+id = "ideas"
+title = "Ideas"
+order = 32
+
+[[section]]
+title = "Cards"
+help = "Small cards at the left of the screen that say one thing and go by themselves. All are off until you want them. Test shows each one now, without the game. \"Clear cards\" in the pad menu puts away those that stay."
+
+[[section.control]]
+key = "who"
+type = "toggle"
+label = "Who got you"
+help = "The name of who destroyed your ship, when the game's log gives it, and of who committed a crime against you on foot."
+default = false
+test = "who"
+
+[[section.control]]
+key = "thirty"
+type = "toggle"
+label = "The last thirty seconds"
+help = "After a lost fight: how your shields, hull and speed went."
+default = false
+test = "thirty"
+
+[[section.control]]
+key = "gear"
+type = "toggle"
+label = "Where your gear lies"
+help = "After you died: the place, and how long ago."
+default = false
+test = "gear"
+
+[[section.control]]
+key = "law"
+type = "toggle"
+label = "Whose law holds here"
+help = "When it changes, and when weapons stop or start to work."
+default = false
+test = "law"
+
+[[section.control]]
+key = "way_home"
+type = "toggle"
+label = "Enough fuel for the way back"
+help = "At a jump: what is left after it, and whether that takes you back. It learns from your own jumps what each ship needs."
+default = false
+test = "way_home"
+
+[[section.control]]
+key = "injury"
+type = "toggle"
+label = "What helps with an injury"
+help = "Which pen eases it and which bed heals it, after the game's own medical guide of 2021."
+default = false
+test = "injury"
+
+[[section.control]]
+key = "cargo"
+type = "choice"
+label = "Run sheet for contracts"
+help = "What is to be collected and delivered, ticked off as you go."
+options = ["off", "when-it-changes", "always"]
+default = "off"
+test = "cargo"
+
+[[section.control]]
+key = "quiet"
+type = "choice"
+label = "Go quiet"
+help = "What to switch off to be seen from less far. An estimate from the ship's published figures."
+options = ["off", "in-stealth", "always"]
+default = "off"
+test = "quiet"
+
+[[section.control]]
+key = "far"
+type = "choice"
+label = "How far you are seen"
+help = "By your heat or electrics, and by a ping from the front, the side and above. An estimate, never checked in the game. Card: in words. Ring: round your ship. Edge: a tape at the left."
+options = ["off", "card", "ring", "edge"]
+default = "off"
+test = "far"
+
+[[section.control]]
+key = "stays"
+type = "slider"
+label = "A card stays for"
+default = 14
+min = 5
+max = 60
+step = 1
+unit = " s"
+
+[[section]]
+title = "Instruments"
+help = "They move with what happens. Place and size them like the rest of the HUD: HUD page, \"Move and resize\"."
+
+[[section.control]]
+key = "arcs"
+type = "toggle"
+label = "Quantum jump as arcs"
+help = "Spooling, calibrating, ready, the way there and the arrival."
+default = false
+test = "arcs"
+
+[[section.control]]
+key = "holo"
+type = "toggle"
+label = "Your ship as a hologram"
+help = "It turns slowly, with a shield arc for each side that thins as it is hit."
+default = false
+test = "holo"
+
+[[section.control]]
+key = "trigger"
+type = "toggle"
+label = "Where the shot sits in the trigger"
+help = "A ring for R2 with the point at which it fires."
+default = false
+test = "trigger"
+
+[[section.control]]
+key = "names"
+type = "toggle"
+label = "Large names of places"
+help = "When you come to a new one, with whose law holds there."
+default = false
+test = "names"
+
+[[section.control]]
+key = "scales"
+type = "toggle"
+label = "Rolling scales"
+help = "Speed at the left, height at the right, the heading above, around where you aim."
+default = false
+test = "scales"
+
+[[section.control]]
+key = "compass"
+type = "toggle"
+label = "Where a hit came from"
+help = "A red arc around where you aim, on the side that was struck."
+default = false
+test = "compass"
+
+[[section.control]]
+key = "spark"
+type = "toggle"
+label = "A spark that runs to your hand"
+help = "From the side that was hit down to the hand that feels it."
+default = false
+test = "spark"
+
+[[section.control]]
+key = "lamps"
+type = "toggle"
+label = "Warning lamps"
+help = "The game's own ten: power, weapons, engines, shields, cooling, quantum, radar, near, hit, missile. Only while one is lit."
+default = false
+test = "lamps"
+
+[[section.control]]
+key = "noise"
+type = "toggle"
+label = "How loud you are on foot"
+help = "From how fast you walk and whether you shoot. The game does not say what others hear: a reminder, no measurement."
+default = false
+test = "noise"
+
+[[section.control]]
+key = "heart"
+type = "toggle"
+label = "Your heartbeat"
+default = false
+test = "heart"
+
+[[section.control]]
+key = "mist"
+type = "toggle"
+label = "Frost and haze on the visor"
+help = "In great cold or heat with the helmet on. Swipe across the touchpad to wipe it."
+default = false
+test = "mist"
+
+[[section.control]]
+key = "bobble"
+type = "toggle"
+label = "A bobblehead on the dashboard"
+help = "It nods with your ship."
+default = false
+test = "bobble"
+
+[[section]]
+title = "HUD tricks"
+help = "What the HUD itself can do. Test plays each for a few seconds in the HUD that is up now."
+
+[[section.control]]
+key = "battle"
+type = "toggle"
+label = "Turns over in a fight"
+help = "At the first shot, hit or missile the HUD turns over and shows only what helps there. Eight seconds after the last one it turns back. A layer you hold open is left whole."
+default = false
+test = "battle"
+
+[[section.control]]
+key = "broken"
+type = "toggle"
+label = "Breaks where your ship is broken"
+help = "Left part cracked: power, thrusters or cooling fail. Right part: weapons. Middle: a hull under a quarter. It mends as they do."
+default = false
+test = "broken"
+
+[[section.control]]
+key = "learns"
+type = "toggle"
+label = "Learns with you"
+help = "A button you have used often enough keeps its sign and loses its words. A finger on the touchpad brings all words back, and so does two weeks without that button."
+default = false
+
+[[section.control]]
+key = "learns_after"
+type = "slider"
+label = "Words go after"
+min = 5
+max = 100
+step = 5
+unit = "presses"
+default = 25
+
+[[section.control]]
+key = "forget"
+type = "button"
+label = "Forget what I know"
+help = "Every word comes back, and it counts anew."
+
+[[section.control]]
+key = "beat"
+type = "toggle"
+label = "One beat for everything"
+help = "All that pulses does so together: once a second in calm, up to twice in danger. Never faster."
+default = false
+test = "beat"
+
+[[section.control]]
+key = "soon"
+type = "toggle"
+label = "Your tanks in a minute"
+help = "A dashed line on hydrogen and quantum where they will stand in a minute, from how you flew in the last three. Only with less than half an hour left."
+default = false
+test = "soon"
+
+[[section]]
+title = "Controller"
+help = "For the lights and motors of the Edge, and two reminders. A reminder only names the button: nothing is pressed for you."
+
+[[section.control]]
+key = "shift"
+type = "toggle"
+label = "Shift lights"
+help = "The five small lights climb with your speed: to combat speed in SCM, to top speed in NAV. At the top the light bar turns violet. A missile, low fuel or shields under half keep the light bar."
+default = false
+test = "shift"
+
+[[section.control]]
+key = "wind"
+type = "toggle"
+label = "Wind"
+help = "Gusts you feel as you fly through air: stronger where it is dense and you are fast, calmer once you hold your speed. Nothing in space."
+default = false
+test = "wind"
+
+[[section.control]]
+key = "tunnel"
+type = "toggle"
+label = "Jump points"
+help = "Says when one is in reach, that it is tuning, and that R2 opens it. After the game's log; not yet seen at a real one."
+default = false
+test = "tunnel"
+
+[[section.control]]
+key = "gear_out"
+type = "toggle"
+label = "Gear still out"
+help = "Flying fast and high with the landing gear out, the HUD names the button that takes it in."
+default = false
+test = "gear_out"
+
+[[section.control]]
+key = "scan"
+type = "toggle"
+label = "Scanning on R1 + R3"
+help = "Straight to scanning, without going through the modes. It sends the game's key for it, V, or your own. Not yet tried in the game."
+default = false
+
+[[section]]
+title = "Logbook"
+
+[[section.control]]
+key = "logbook"
+type = "toggle"
+label = "Keep a logbook"
+help = "Your flights, jumps, landings and what an evening brought, on the page Logbook. It stays on this PC, and nobody is named in it."
+default = false

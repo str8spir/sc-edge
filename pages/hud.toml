@@ -40,17 +40,17 @@ default = "same"
 key = "change"
 type = "choice"
 label = "When a layer opens or the mode changes"
-options = ["fade", "sweep", "slide", "spring", "unfold", "glitch", "still"]
+options = ["fade", "sweep", "slide", "spring", "unfold", "glitch", "flip", "drop", "glide", "lock", "rise", "lens", "ink", "maker", "still"]
 default = "spring"
-help = "Sweep: a line of light leaves the new buttons behind it. Slide: the halves part. Spring: the buttons fly out of the middle one after another. Unfold: closes to a line and opens. Glitch: torn like a hologram. Still: at once."
+hints = { fade = "One goes, the next comes.", sweep = "A line of light leaves the new buttons behind it.", slide = "The halves part.", spring = "The buttons fly out of the middle one after another.", unfold = "Closes to a line and opens.", glitch = "Torn like a hologram.", flip = "Turns over like a card.", drop = "Falls in and clatters.", glide = "One passes softly over the other.", lock = "Two halves come together and shut.", rise = "Comes up from behind an edge.", lens = "Snaps into focus.", ink = "Spreads as through paper.", maker = "Each ship in the way of its maker.", still = "At once, nothing moves." }
 
 [[section.control]]
 key = "finish"
 type = "choice"
 label = "Finish"
-options = ["solid", "glass", "hologram", "bare"]
+options = ["solid", "glass", "hologram", "bare", "worn", "comic", "ink"]
 default = "glass"
-help = "Solid has dark behind every word, glass lets more of the game through, hologram is drawn in light, bare has only words and signs with a shadow."
+help = "How the picked design is drawn."
 
 [[section.control]]
 key = "curve"
@@ -242,6 +242,14 @@ default = "sloshing"
 help = "Cluster, orbit, ring and core hold them in the HUD: hydrogen and quantum in a ship, health and water on foot. Sloshing: it swings as you turn, brake and are hit."
 
 [[section.control]]
+key = "liquid_in"
+type = "choice"
+label = "The liquid fills"
+options = ["dial", "rim"]
+default = "dial"
+help = "Dial: the whole round. Rim: only a ring round it, and the middle stays dark and easy to read."
+
+[[section.control]]
 key = "weight"
 type = "slider"
 label = "The HUD has weight"
@@ -303,6 +311,20 @@ options = ["bottom", "top", "top-left", "top-right", "bottom-left", "bottom-righ
 default = "bottom"
 base = "display"
 restart = true
+
+[[section.control]]
+key = "snap"
+type = "toggle"
+label = "Parts line up as you move them"
+help = "Near an edge, a middle or another part, a box goes the rest by itself."
+default = false
+
+[[section.control]]
+key = "per_ship"
+type = "toggle"
+label = "Places for each ship"
+help = "Move the parts while you sit in a ship, and they stand there in that ship only. Everywhere else they stay as they are."
+default = false
 
 [[section.control]]
 key = "layout"

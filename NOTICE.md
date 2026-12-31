@@ -17,6 +17,7 @@ Required Notice: Copyright m1ndgames (https://github.com/m1ndgames/sc-api)
 | Supertonic 3 voice (downloaded by you, not included) | [Supertone](https://huggingface.co/Supertone/supertonic-3), as prepared by sherpa-onnx | OpenRAIL-M, with use restrictions |
 | `fonts/` | B612, Bebas Neue, Inter | SIL Open Font License, files in `fonts/` |
 | `tests/data/*.log` | PetitCastor/inventory-tracker, names and ids replaced | MIT, `tests/data/LICENSE-inventory-tracker.txt` |
+| `src/crafts.tsv` | Ship signatures and speeds, read from the game files by [StarCitizenWiki's scunpacked-data](https://github.com/StarCitizenWiki/scunpacked-data) | Game data belongs to Cloud Imperium Games; that repository states no licence |
 | `src/tables.rs`, `src/arms.rs` | Game data as published by community tools (scunpacked) | Game data belongs to Cloud Imperium Games |
 
 `tests/dbox/test.key` is a throwaway key made only for the tests.

@@ -2,7 +2,7 @@
 //! into a finished picture, so that only this is drawn anew for every step of a movement. What is bright in the
 //! picture, the words and signs, stays in front of it.
 
-use super::{dials, ring, Design, Detail, Parts, Picture};
+use super::{change::Finish, dials, ring, Design, Detail, Parts, Picture};
 use crate::sway::{self, Spring};
 use std::f32::consts::{PI, TAU};
 
@@ -15,6 +15,8 @@ pub enum Shape {
     /// Part of a ring: towards `to`, `half` an angle to each side.
     Wedge { at: (f32, f32), to: f32, half: f32, r: (f32, f32) },
     Tube([f32; 4]),
+    /// The rim alone: a ring, or its left half, -1, or right one, 1; 0 is all of it.
+    Rim { at: (f32, f32), r: (f32, f32), side: f32 },
     /// Straight edges from corner to corner, about a middle.
     Hull { at: (f32, f32), corners: Vec<(f32, f32)> },
 }
@@ -32,6 +34,10 @@ pub struct Vessel {
     pub thick: f32,
     /// Only where the picture has something: it comes and goes with what it is in.
     pub within: bool,
+    /// A dashed line where it will stand in a minute.
+    pub soon: Option<f32>,
+    /// Poured on bright paper: there the words are what is dark.
+    pub paper: bool,
 }
 
 pub const HYDROGEN: [u8; 3] = [64, 224, 208];
@@ -70,6 +76,7 @@ impl Shape {
         match self {
             Shape::Disc { at, r } => [at.0 - r, at.1 - r, at.0 + r, at.1 + r],
             Shape::Half { at, r, side } => [at.0 + (side - 1.0) / 2.0 * r, at.1 - r, at.0 + (side + 1.0) / 2.0 * r, at.1 + r],
+            Shape::Rim { at, r, side } => [at.0 + if *side > 0.0 { 0.0 } else { -r.1 }, at.1 - r.1, at.0 + if *side < 0.0 { 0.0 } else { r.1 }, at.1 + r.1],
             Shape::Tube([x, y, w, h]) => [*x, *y, x + w, y + h],
             Shape::Hull { at, corners } => corners.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, c| {
                 let (x, y) = (at.0 + c.0, at.1 + c.1);
@@ -90,6 +97,11 @@ impl Shape {
         match self {
             Shape::Disc { at, r } => (x - at.0).hypot(y - at.1) - r,
             Shape::Half { at, r, side } => ((x - at.0).hypot(y - at.1) - r).max(1.2 - (x - at.0) * side),
+            Shape::Rim { at, r, side } => {
+                let far = (x - at.0).hypot(y - at.1);
+                let ring = (far - (r.0 + r.1) / 2.0).abs() - (r.1 - r.0) / 2.0;
+                if *side == 0.0 { ring } else { ring.max(1.2 - (x - at.0) * side) }
+            }
             Shape::Tube([l, t, w, h]) => {
                 let r = w.min(*h) / 2.0;
                 let (qx, qy) = ((x - l - w / 2.0).abs() - w / 2.0 + r, (y - t - h / 2.0).abs() - h / 2.0 + r);
@@ -177,6 +189,7 @@ pub fn pour(pic: &mut Picture, s: f32, from: (f32, f32), v: &Vessel, w: &Wave, b
     let (light, deep) = (mix(base, [255.0; 3], 0.12), mix(base, [4.0, 10.0, 24.0], 0.18 + 0.54 * (high / 130.0).min(1.0)));
     let shine = mix(base, [255.0; 3], 0.65);
     let lift = |x0: f32| ((x0 - from.0) * s).floor().max(0.0) as usize;
+    let glass = matches!(v.shape, Shape::Rim { .. });
     let (x0, x1) = (lift(l), (((r - from.0) * s).ceil().max(0.0) as usize).min(pic.w));
     for px in x0..x1 {
         let x = (px as f32 + 0.5) / s + from.0;
@@ -197,7 +210,7 @@ pub fn pour(pic: &mut Picture, s: f32, from: (f32, f32), v: &Vessel, w: &Wave, b
             let own = [pic.rgba[i], pic.rgba[i + 1], pic.rgba[i + 2], pic.rgba[i + 3]];
             // What shines through: the words and signs are brighter than any ground.
             let bright = u32::from(own[0].max(own[1]).max(own[2])) * u32::from(own[3]) / 255;
-            let free = 1.0 - ((bright as f32 - 46.0) / 60.0).clamp(0.0, 1.0);
+            let free = if v.paper && own[3] > 40 { ((bright as f32 - 100.0) / 60.0).clamp(0.0, 1.0) } else { 1.0 - ((bright as f32 - 46.0) / 60.0).clamp(0.0, 1.0) };
             if free <= 0.0 {
                 continue;
             }
@@ -216,6 +229,9 @@ pub fn pour(pic: &mut Picture, s: f32, from: (f32, f32), v: &Vessel, w: &Wave, b
                 (mix(base, deep, 0.35), 0.42 * pale)
             } else if ghost > 0.0 {
                 (mix(base, [255.0; 3], 0.5), 0.30 * ghost)
+            } else if glass {
+                // Nothing lies behind a rim: it brings its own dark ground.
+                (mix([6.0, 14.0, 24.0], mix(base, [255.0; 3], 0.4), rim * 1.6), 0.62)
             } else {
                 (mix(base, [255.0; 3], 0.4), rim * 0.55)
             };
@@ -223,6 +239,8 @@ pub fn pour(pic: &mut Picture, s: f32, from: (f32, f32), v: &Vessel, w: &Wave, b
             if k <= 0.004 {
                 continue;
             }
+            let mark = v.soon.map_or(0.0, |v| (1.2 - ((y - (b - v * high)) * s).abs() / (0.8 * s).max(0.8)).clamp(0.0, 1.0)) * f32::from(u8::from((x - l).rem_euclid(6.0) < 3.8));
+            let (colour, k) = if mark > 0.0 { (mix(colour, [255.0; 3], mark), k.max(0.9 * mark * cover * free)) } else { (colour, k) };
             let there = f32::from(own[3]) / 255.0;
             let k = if v.within { k * (there * 7.0).min(1.0) } else { k };
             let all = k + there * (1.0 - k);
@@ -279,16 +297,17 @@ fn bubbles(pic: &mut Picture, s: f32, from: (f32, f32), v: &Vessel, w: &Wave, bo
 /// Pours what the dials of a design hold into its finished parts. `rise` is how far a visor's curve lifts their
 /// ends, in pixels.
 #[allow(clippy::too_many_arguments)]
-pub fn fill(parts: &mut Parts, (design, detail, split): (Design, Detail, bool), tanks: &[Option<(&'static str, u8)>; 2], levels: [(f32, f32); 2], w: &Wave, s: f32, rise: f32, bare: bool) {
+pub fn fill(parts: &mut Parts, (design, detail, split): (Design, Detail, bool), tanks: &[Option<(&'static str, u8)>; 2], soon: [Option<u8>; 2], levels: [(f32, f32); 2], w: &Wave, s: f32, rise: f32, (finish, rim): (Finish, bool)) {
     for (n, (part, x, up, r, side)) in discs(design, detail, split).into_iter().enumerate() {
         let (Some((name, _)), Some(pic)) = (tanks[n], parts[part].as_mut()) else { continue };
         let at = (x, pic.h as f32 / s - up);
-        let shape = if side == 0.0 { Shape::Disc { at, r } } else { Shape::Half { at, r, side } };
+        let shape = if rim { Shape::Rim { at, r: about(design), side } } else if side == 0.0 { Shape::Disc { at, r } } else { Shape::Half { at, r, side } };
         let (level, was) = levels[n];
         let half = pic.w as f32 / 2.0;
         // Bent, a column stands higher the farther out it is; the picture grew by as much at its top.
         let bow = |px: usize| if rise < 1.0 { 0.0 } else { -rise * ((px as f32 - half) / half).powi(2) };
-        let v = Vessel { shape, level, was, colour: hue(of(name), level), seed: n as f32 * 3.0 + 1.0, thick: 0.66, within: !bare && design != Design::Orbit };
+        let v = Vessel { shape, level, was, colour: hue(of(name), level), seed: n as f32 * 3.0 + 1.0, thick: 0.66, within: !rim && finish != Finish::Bare && design != Design::Orbit, soon: soon[n].map(|v| f32::from(v) / 100.0), paper: finish == Finish::Ink };
+        let v = if rim { Vessel { thick: 0.86, ..v } } else { v };
         pour(pic, s, (0.0, 0.0), &v, w, &bow);
     }
 }
@@ -300,6 +319,14 @@ fn discs(design: Design, detail: Detail, split: bool) -> Vec<(usize, f32, f32, f
         Design::Cluster => dials::discs(false, split),
         Design::Ring | Design::Keys | Design::Orbit => ring::discs(design, detail, split),
         _ => Vec::new(),
+    }
+}
+
+/// Where the rim runs that is filled in place of the whole dial.
+fn about(design: Design) -> (f32, f32) {
+    match design {
+        Design::Core | Design::Cluster => dials::RIM,
+        _ => ring::rim(design),
     }
 }
 
@@ -364,7 +391,7 @@ mod tests {
     }
 
     fn disc(level: f32) -> Vessel {
-        Vessel { shape: Shape::Disc { at: (50.0, 50.0), r: 40.0 }, level, was: level, colour: HYDROGEN, seed: 1.0, thick: 0.7, within: false }
+        Vessel { shape: Shape::Disc { at: (50.0, 50.0), r: 40.0 }, level, was: level, colour: HYDROGEN, seed: 1.0, thick: 0.7, within: false, soon: None, paper: false }
     }
 
     fn wet(p: &Picture) -> usize {

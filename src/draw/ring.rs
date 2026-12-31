@@ -202,7 +202,7 @@ impl Canvas {
 
     /// A thin arc of one colour.
     pub(super) fn arc(&mut self, a: Arc, c: [u8; 3], alpha: u8) {
-        self.segment(a, 0.0, Maker { colour: c, cut: (0.0, 0.0), round: 0.0 }, c, alpha, None);
+        self.segment(a, 0.0, Maker { colour: c, cut: (0.0, 0.0), round: 0.0, code: "" }, c, alpha, None);
     }
 
     /// An arc made of ticks; the first `lit` of its length in one colour, the rest in another.
@@ -272,12 +272,13 @@ struct Now {
     calling: Option<[u8; 3]>,
     /// The part of it to name.
     at: usize,
+    known: bool,
 }
 
 fn now(p: &Panel, one: &Pill) -> Now {
     let within = |set: u32| one.buttons != 0 && set & one.buttons == one.buttons;
     let (pressed, long) = (within(p.down), within(p.long));
-    Now { pressed, long, mark: one.parts[0].mark, calling: p.glow.filter(|g| within(g.0)).map(|g| g.1), at: if pressed { pressed_part(one, long) } else { 0 } }
+    Now { pressed, long, mark: one.parts[0].mark, calling: p.glow.filter(|g| within(g.0)).map(|g| g.1), at: if pressed { pressed_part(one, long) } else { 0 }, known: one.known }
 }
 
 /// The colour the grenade and med wheels have of their own.
@@ -444,7 +445,7 @@ fn button(cv: &mut Canvas, fonts: &Fonts, p: &Panel, look: &Look, side: &Side, i
 
     // Quiet leaves the label out, unless there is news: a count is some too.
     let counted = label.len() != part.label.len() || part.label.contains(':');
-    if fonts.detail == Detail::Quiet && !n.pressed && !on && n.calling.is_none() && !counted {
+    if (fonts.detail == Detail::Quiet || n.known) && !n.pressed && !on && n.calling.is_none() && !counted {
         return;
     }
     // Its label, against the dial: signs for the state and the other ways after it.
@@ -626,7 +627,7 @@ struct Other {
 /// How wide it is, and drawn from `x` on if a canvas is given.
 fn other(fonts: &Fonts, look: &Look, p: &Panel, o: &Other, draw: Option<(&mut Canvas, f32, f32)>) -> f32 {
     let on = o.now.mark.is_some_and(|m| m.on);
-    let quiet = fonts.detail == Detail::Quiet && !o.now.pressed && !on && o.now.calling.is_none();
+    let quiet = (fonts.detail == Detail::Quiet || o.now.known) && !o.now.pressed && !on && o.now.calling.is_none();
     let signs = marks_width(fonts, o.set) * SMALL;
     // The part that is pressed, or all of them: the layers always by name, the rest as far as asked for.
     let parts: Vec<&Part> = if quiet {
@@ -710,6 +711,10 @@ fn spread(detail: Detail) -> f32 {
 }
 
 /// Where the dials are that hold a tank, as `dials::discs` says it.
+pub(super) fn rim(design: Design) -> (f32, f32) {
+    if design == Design::Orbit { (18.0, WAY - 16.0) } else { (RIM, CLEAR - 0.6) }
+}
+
 pub(super) fn discs(design: Design, detail: Detail, split: bool) -> Vec<(usize, f32, f32, f32, f32)> {
     // The keys go round an empty middle.
     let (up, r) = (FOOT + OUT, if design == Design::Orbit { WAY - 17.0 } else { OUT - 1.0 });
@@ -765,7 +770,7 @@ pub fn draw(fonts: &Fonts, p: &Panel, scale: f32, split: bool) -> Parts {
             Some(o) if o.parts.iter().any(|q| q.how == "hold") => {}
             Some(o) => o.parts.push(part),
             None => {
-                let one = Pill { buttons: t.buttons, either: false, parts: vec![part] };
+                let one = Pill { buttons: t.buttons, either: false, parts: vec![part], known: false };
                 let state = now(p, &one);
                 rest.push(Other { set: t.buttons, either: false, parts: one.parts, now: Now { pressed: state.pressed || t.active, ..state } });
             }
@@ -777,7 +782,7 @@ pub fn draw(fonts: &Fonts, p: &Panel, scale: f32, split: bool) -> Parts {
     let on = if p.tone == crate::hud::Tone::Alert { fonts.maker.map_or_else(|| fonts.look.accent(CYAN), |m| m.colour) } else { accent };
     // A maker whose colour is nearly white: what is on must not look pressed.
     let on = if on.iter().all(|&v| v > 200) { [0.62, 0.72, 0.95].map(|k| k * 255.0).map(|v| v as u8) } else { on };
-    let look = Look { maker: fonts.maker.unwrap_or(Maker { colour: accent, cut: (5.0, 5.0), round: 0.0 }), accent, on, ground: PILL };
+    let look = Look { maker: fonts.maker.unwrap_or(Maker { colour: accent, cut: (5.0, 5.0), round: 0.0, code: "" }), accent, on, ground: PILL };
     let widths: Vec<f32> = rest.iter().map(|o| other(fonts, &look, p, o, None)).collect();
     let lines = wrap(&widths);
 
@@ -957,7 +962,7 @@ fn centre(all: &mut Sheets, fonts: &Fonts, p: &Panel, look: &Look, dials: [(f32,
 
 /// Whether a trigger's label is left out, with only its sign beside the gauge.
 fn hushed(fonts: &Fonts, n: &Now) -> bool {
-    fonts.detail == Detail::Quiet && !n.pressed && n.calling.is_none()
+    (fonts.detail == Detail::Quiet || n.known) && !n.pressed && n.calling.is_none()
 }
 
 /// What L2 or R2 does, low between the dials, and its gauge: half lit while pressed if it has a hold to reach.
@@ -970,7 +975,7 @@ fn trigger(cv: &mut Canvas, fonts: &Fonts, p: &Panel, look: &Look, dial: (f32, f
             let part = &one.parts[n.at];
             (n, (part.how, part.label.as_str()), others)
         }
-        None if item => (Now { pressed: false, long: false, mark: None, calling: None, at: 0 }, ("", ["Right click", "Left click"][i]), Vec::new()),
+        None if item => (Now { pressed: false, long: false, mark: None, calling: None, at: 0, known: false }, ("", ["Right click", "Left click"][i]), Vec::new()),
         None => return,
     };
     let (cx, cy) = dial;

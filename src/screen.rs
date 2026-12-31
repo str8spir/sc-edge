@@ -29,17 +29,23 @@ pub struct How {
     pub editing: bool,
     /// The scale for the headset, while there is one.
     pub headset: Option<f32>,
+    /// The headset has the helmet's visor now, which takes the HUD in its parts.
+    pub visor: bool,
     /// After so many seconds with nothing new it thins out to this much of itself; `None`: never.
     pub rest: Option<(f32, f32)>,
     /// In a ship's seat it starts up like the ship does, and folds to a line as you get up.
     pub boot: bool,
     /// What the dials hold sloshes about.
     pub slosh: bool,
+    /// It fills the rim of the dials only.
+    pub rim: bool,
+    /// Which parts are broken, because what they stand for on the ship is.
+    pub broken: [bool; 4],
 }
 
 impl Default for How {
     fn default() -> Self {
-        How { scale: 1.0, span: draw::WIDTH, split: false, parts: [true; 4], change: Change::Fade, finish: Finish::Solid, curve: 0.0, editing: false, headset: None, rest: None, boot: false, slosh: true }
+        How { scale: 1.0, span: draw::WIDTH, split: false, parts: [true; 4], change: Change::Fade, finish: Finish::Solid, curve: 0.0, editing: false, headset: None, visor: false, rest: None, boot: false, slosh: true, rim: false, broken: [false; 4] }
     }
 }
 
@@ -69,7 +75,7 @@ impl Screen {
         let me = Screen(Arc::default());
         let it = me.clone();
         std::thread::spawn(move || {
-            let mut still = Still { fonts, how: How::default(), panel: None, strip: None, shown: Default::default(), going: None, rest: Rest::default(), alarm: Alarm::default(), lift: (0, false), tanks: Tanks::default() };
+            let mut still = Still { fonts, how: How::default(), panel: None, strip: None, shown: Default::default(), going: None, rest: Rest::default(), alarm: Alarm::default(), lift: (0, false), tanks: Tanks::default(), visor: None, sent: None, cracks: [0.0; 4], cracked: Instant::now() };
             loop {
                 let mail = it.wait(still.due());
                 still.step(mail, &windows, &headset);
@@ -122,6 +128,12 @@ struct Still {
     /// How far up what comes up above the HUD stands, and whether that was told while a missile is coming.
     lift: (i32, bool),
     tanks: Tanks,
+    /// The parts for the visor before anything is poured in, and when they were last sent.
+    visor: Option<Parts>,
+    sent: Option<Instant>,
+    /// How broken each part is, 0 to 1, and when that last moved on.
+    cracks: [f32; 4],
+    cracked: Instant,
 }
 
 /// What the dials hold.
@@ -284,7 +296,8 @@ impl Seen {
 impl Still {
     /// How long there is nothing to do, `None` until the next mail.
     fn due(&self) -> Option<Duration> {
-        if self.going.is_some() || self.alarm.moves() {
+        let cracks = self.cracks.iter().zip(self.how.broken).any(|(k, b)| *k != if b { 1.0 } else { 0.0 });
+        if self.going.is_some() || self.alarm.moves() || cracks {
             return Some(Duration::from_millis(14));
         }
         let Some(left) = self.until_rest() else { return self.pours() };
@@ -306,7 +319,7 @@ impl Still {
         let Some(p) = &self.panel else { return };
         let levels = if still { p.tanks.map(|t| t.map_or(0.0, |t| f32::from(t.1) / 100.0)).map(|v| (v, v)) } else { self.tanks.levels.each_ref().map(Level::now) };
         let calm = Wave::default();
-        liquid::fill(parts, (self.fonts.design, self.fonts.detail, split), &p.tanks, levels, if still { &calm } else { &self.tanks.wave }, scale, rise, self.how.finish == Finish::Bare);
+        liquid::fill(parts, (self.fonts.design, self.fonts.detail, split), &p.tanks, p.soon, levels, if still { &calm } else { &self.tanks.wave }, scale, rise, (self.how.finish, self.how.rim));
     }
 
     /// The time left until it thins out, nothing once it does; `None` while it must not.
@@ -326,6 +339,16 @@ impl Still {
         self.rest.level != was
     }
 
+    /// Moves the cracks on: they come at once and mend a little slower. True while one of them does.
+    fn crack(&mut self) -> bool {
+        let secs = std::mem::replace(&mut self.cracked, Instant::now()).elapsed().as_secs_f32().min(0.05);
+        let was = self.cracks;
+        for (k, broken) in self.cracks.iter_mut().zip(self.how.broken) {
+            *k = if broken { (*k + secs / 0.16).min(1.0) } else { (*k - secs / 0.35).max(0.0) };
+        }
+        was != self.cracks
+    }
+
     fn step(&mut self, mail: Mail, windows: &[Shown; 4], headset: &Headset) {
         let anew = mail.fonts.is_some() || mail.how.is_some();
         if let Some(fonts) = mail.fonts {
@@ -335,6 +358,7 @@ impl Still {
         if let Some(how) = mail.how {
             self.how = how;
         }
+        let change = self.how.change.of_maker(self.fonts.maker.map(|m| m.code()));
         let told = mail.panel.is_some();
         if let Some(panel) = mail.panel {
             self.panel = panel;
@@ -347,19 +371,29 @@ impl Still {
             self.rest.woke = Instant::now();
         }
         let breathed = self.breathe();
+        let cracks = self.crack();
         let moved = self.alarm.moves();
         self.alarm.set(!self.how.editing && self.panel.as_ref().is_some_and(|p| p.alarm));
         let thin = self.until_rest().is_some_and(|l| l.is_zero());
         if let Some(scale) = self.how.headset.filter(|_| told || anew || thin != self.rest.thin) {
             self.rest.thin = thin;
             let left = if thin { self.how.rest.map_or(1.0, |r| r.1) } else { 1.0 };
-            let strip = self.panel.as_ref().map(|p| {
+            self.visor = None;
+            if self.how.visor {
+                self.visor = self.panel.as_ref().map(|p| draw::on_screen(&self.fonts, &in_headset(p), scale, draw::WIDTH, self.fonts.design != Design::Rails).map(|p| p.map(|p| thinner(self.how.finish.put(p, scale), left))));
+                self.sent = None;
+                if self.visor.is_none() {
+                    headset.parts(Parts::default());
+                }
+            }
+            let strip = self.panel.as_ref().filter(|_| !self.how.visor).map(|p| {
                 let mut parts = [Some(draw::strip(&self.fonts, &in_headset(p), scale)), None, None, None];
                 self.pour(&mut parts, false, scale, 0.0, true);
                 thinner(parts[0].take().unwrap_or_default(), left)
             });
             headset.strip(strip, draw::WIDTH * scale);
         }
+        self.wrap(headset);
         // What comes up above the HUD, and its pulse, is a window of its own.
         let strip = self.panel.as_ref().map(|p| Panel { pops: Vec::new(), steps: None, bars: Vec::new(), beat: true, ..p.clone() });
         if anew || told && strip != self.strip {
@@ -375,8 +409,11 @@ impl Still {
             } else if self.how.boot && goes && flying(&self.strip) && !flying(&strip) {
                 Some(Way::Fold)
             } else {
-                Some(Way::Layer(self.how.change)).filter(|_| goes && self.how.change != Change::Still)
+                Some(Way::Layer(change)).filter(|_| goes && change != Change::Still)
             };
+            // Into a fight and out of it the whole HUD turns over.
+            let turned = |p: &Option<Panel>| p.as_ref().is_some_and(|p| p.fight);
+            let way = if turned(&strip) != turned(&self.strip) && middle(&self.shown) && middle(&new) { Some(Way::Layer(Change::Flip)) } else { way };
             if let Some(way) = way.filter(|_| !self.how.editing) {
                 // From what is on the screen at this moment, also halfway through another change.
                 let old = self.going.take().map_or_else(|| self.shown.clone(), |g| self.between(&g));
@@ -408,7 +445,7 @@ impl Still {
                     });
                 }
             }
-        } else if self.going.is_none() && !breathed && !moved && !self.alarm.moves() && self.pours().is_none() {
+        } else if self.going.is_none() && !breathed && !cracks && !moved && !self.alarm.moves() && self.pours().is_none() {
             return;
         }
         if self.alarm.low() != self.lift.1 {
@@ -431,8 +468,30 @@ impl Still {
                 self.pour(&mut now, !whole, self.how.scale, rise, false);
             }
         }
+        for (n, part) in now.iter_mut().enumerate() {
+            let k = if whole { self.cracks.iter().copied().fold(0.0, f32::max) } else { self.cracks[n] };
+            if let Some(p) = part.as_mut().filter(|_| k > 0.0) {
+                let light = self.strip.as_ref().map_or([255; 3], |p| self.fonts.maker.map_or_else(|| self.fonts.look.accent(p.accent), |m| m.colour()));
+                *p = draw::moves::cracked(p, k, n as i32 * 17 + 5, light);
+            }
+        }
         let fades = self.alarm.on.is_some() || self.alarm.off.is_some();
         publish(windows, now, self.rest.level, fades.then_some(&self.alarm), whole);
+    }
+
+    /// Hands the visor its parts, with what the dials hold moving in them.
+    fn wrap(&mut self, headset: &Headset) {
+        let Some((visor, scale)) = self.visor.as_ref().zip(self.how.headset) else { return };
+        let full = self.panel.as_ref().is_some_and(|p| p.tanks.iter().any(Option::is_some)) && liquid::holds(self.fonts.design) && self.panel.as_ref().is_some_and(draw::fits);
+        if self.sent.is_some_and(|t| !full || t.elapsed() < Duration::from_millis(80)) {
+            return;
+        }
+        self.sent = Some(Instant::now());
+        let mut now = visor.clone();
+        if full {
+            self.pour(&mut now, self.fonts.design != Design::Rails, scale, 0.0, false);
+        }
+        headset.parts(now);
     }
 
     /// Under a missile the large button stands in the HUD's own place, not above it.

@@ -12,6 +12,9 @@ mod dials;
 mod line;
 pub mod liquid;
 pub mod live;
+pub mod extras;
+pub mod visor;
+pub mod moves;
 pub mod motion;
 mod rails;
 mod ring;
@@ -562,6 +565,8 @@ struct Pill {
     buttons: u32,
     either: bool,
     parts: Vec<Part>,
+    /// Every row of it is known by now.
+    known: bool,
 }
 
 fn capital(s: &str) -> String {
@@ -601,8 +606,11 @@ fn pills(chips: &[Chip]) -> Vec<Pill> {
     let mut all: Vec<Pill> = Vec::new();
     for c in chips {
         match all.iter_mut().find(|p| p.buttons == c.buttons && !p.either && !c.either) {
-            Some(p) => p.parts.extend(parts(c)),
-            None => all.push(Pill { buttons: c.buttons, either: c.either, parts: parts(c) }),
+            Some(p) => {
+                p.parts.extend(parts(c));
+                p.known &= c.known;
+            }
+            None => all.push(Pill { buttons: c.buttons, either: c.either, parts: parts(c), known: c.known }),
         }
     }
     all

@@ -57,7 +57,7 @@ fn bar(cv: &mut Canvas, fonts: &Fonts, p: &Panel, look: Maker, accent: [u8; 3], 
 pub fn draw(fonts: &Fonts, p: &Panel, scale: f32, split: bool) -> Parts {
     let flying = fonts.maker.filter(|_| p.tone != crate::hud::Tone::Alert);
     let accent = flying.map_or_else(|| fonts.look.accent(p.accent), |m| m.colour);
-    let look = fonts.maker.unwrap_or(Maker { colour: accent, cut: (6.0, 6.0), round: 0.0 });
+    let look = fonts.maker.unwrap_or(Maker { colour: accent, cut: (6.0, 6.0), round: 0.0, code: "" });
     let look = Maker { cut: (look.cut.0.min(7.0), look.cut.1.min(7.0)), round: look.round.min(12.0), ..look };
     let mut all = rows(p);
     all.sort_by_key(|r| !r.lead);

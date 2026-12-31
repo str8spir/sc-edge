@@ -1,0 +1,35 @@
+id = "phone"
+title = "Phone"
+order = 58
+custom = "phone.js"
+
+[[section]]
+title = "A panel beside you"
+help = "How your ship is, and large buttons, on the phone or tablet beside your screen. It works in your home network only, with no other app and no account. Windows may ask once whether SC Edge may be reached in private networks. The phone dims as it always does: set how long its screen stays on in its own settings."
+
+[[section.control]]
+key = "on"
+type = "toggle"
+label = "Phone panel"
+default = false
+
+[[section.control]]
+key = "press"
+type = "toggle"
+label = "Its buttons work"
+help = "They do what the voice commands do, once for each press. Off, the panel only shows."
+default = true
+
+[[section.control]]
+key = "port"
+type = "choice"
+label = "Port"
+help = "Another one if this one is taken."
+options = ["51778", "51878", "61778"]
+default = "51778"
+
+[[section.control]]
+key = "renew"
+type = "button"
+label = "Make a new address"
+help = "Whoever has the old one no longer gets in."

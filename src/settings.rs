@@ -29,6 +29,9 @@ pub struct Control {
     pub step: Option<f64>,
     pub unit: String,
     pub options: Vec<String>,
+    /// What each option does; the page says it for the one that is picked.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub hints: BTreeMap<String, String>,
     /// An older sc-edge.toml key that wins over `default`.
     pub base: String,
     pub test: String,
@@ -262,6 +265,15 @@ impl Settings {
 
     pub fn row_text(&self, grid: &str, row: &str, key: &str) -> String {
         self.row(grid, row, key).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+    }
+
+    pub fn known(&self, page: &str, key: &str) -> bool {
+        self.lock().control(page, key).is_some()
+    }
+
+    /// Whether `set` would take it.
+    pub fn suits(&self, page: &str, key: &str, value: &Value) -> bool {
+        self.lock().control(page, key).is_some_and(|c| fits(c, value))
     }
 
     /// Saves a change, or with `None` goes back to the default. `row` names a table and its row.

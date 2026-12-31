@@ -1,0 +1,4 @@
+id = "logbook"
+title = "Logbook"
+order = 59
+custom = "logbook.js"
