@@ -1,7 +1,7 @@
 //! The HUD as a SteamVR overlay: a picture SteamVR lays over whatever runs in it.
 //! Nothing goes into the game. It needs the game to run through SteamVR, and openvr_api.dll beside the app.
 
-use super::{gaze::{both, Eye}, stage::Next, texture::Textures, visor, Headset, Options};
+use super::{gaze::{both, Eye}, mirror, stage::Next, texture::Textures, visor, Headset, Options};
 use std::ffi::{c_char, c_void, CStr};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
@@ -136,6 +136,11 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
     let mut told = false;
     let system = (api.interface)(c"FnTable:IVRSystem_026".as_ptr(), &mut error);
     let system = if error == 0 { system } else { std::ptr::null() };
+    // For the clips: the headset's finished picture. A SteamVR without it has the HUD all the same.
+    let compositor = (api.interface)(c"FnTable:IVRCompositor_029".as_ptr(), &mut error);
+    if error == 0 && !compositor.is_null() {
+        mirror::open(compositor, card(api));
+    }
     let mut lenses: Option<([Eye; 2], Instant)> = None;
     let mut told_eyes: Vec<&str> = Vec::new();
     let mut textures = match Textures::new(card(api)) {
@@ -150,23 +155,23 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
         while call!(table, POLL, fn(u64, *mut u32, u32) -> bool, handle, event.as_mut_ptr(), std::mem::size_of_val(&event) as u32) {
             if event[0] == QUIT {
                 call!(table, DESTROY, fn(u64) -> i32, handle);
+                mirror::close();
                 (api.shutdown)();
                 return Ok(());
             }
         }
         let wants_eyes = headset.lock().stage.wants_eyes();
-        let looks = if wants_eyes && !system.is_null() {
-            let lenses = lenses.take_if(|l| l.1.elapsed() < Duration::from_secs(2)).unwrap_or_else(|| (eyes(system), Instant::now()));
-            let at = gaze(system, &lenses.0);
-            (at, Some(lenses))
-        } else {
-            (None, None)
-        };
-        lenses = looks.1;
+        if !system.is_null() && lenses.is_none_or(|l| l.1.elapsed() >= Duration::from_secs(2)) {
+            let now = eyes(system);
+            lenses = Some((now, Instant::now()));
+            let set = headset.lock().stage.now();
+            mirror::told(Some(now), if set.on { [set.side, set.up] } else { [0.0; 2] });
+        }
+        let at = lenses.filter(|_| wants_eyes).and_then(|l| gaze(system, &l.0));
         let (options, new): (Options, Option<Next>) = {
             let mut s = headset.lock();
             if wants_eyes {
-                s.stage.eyes(looks.0);
+                s.stage.eyes(at);
                 let word = s.stage.seen().word();
                 // Each once: it comes and goes with the headset on your head.
                 if !told_eyes.contains(&word) {
@@ -185,6 +190,7 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
         };
         if !options.steamvr {
             call!(table, DESTROY, fn(u64) -> i32, handle);
+            mirror::close();
             (api.shutdown)();
             return Ok(());
         }

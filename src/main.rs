@@ -1519,7 +1519,7 @@ fn run(home: &Home, woken: bool) -> Result<End, String> {
         if trick.fought && settings.flag("clips.auto_fight") {
             clips.moment(t, "the fight", 0.0);
         }
-        if clips.step(t, &settings, mapper.clipping(), clip_down, real.is_some() && !demo, &mut |s| notes.say(s)).tick {
+        if clips.step(t, &settings, mapper.clipping(), clip_down, real.is_some() && !demo, held.vr && headset.filmable(), &mut |s| notes.say(s)).tick {
             engine.tick(t);
         }
         if overlay::unseen(clips.filming() && !settings.flag("clips.hud")) {

@@ -1,5 +1,5 @@
-//! The clip recorder's work on Windows: the screen through Direct3D's own copy of the desktop, the sound the PC
-//! plays, and Windows' own video writer, which uses the graphics card's encoder.
+//! The clip recorder's work on Windows: the screen through Direct3D's own copy of the desktop, or what is seen in the
+//! headset through SteamVR; the sound the PC plays, and Windows' own video writer, which uses the graphics card's encoder.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -15,7 +15,9 @@ use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
 
+use super::view::{crop, Beat};
 use super::Set;
+use crate::headset::mirror::{self, Mirror};
 
 /// Media Foundation counts in tenths of a microsecond.
 const SECOND: f64 = 1e7;
@@ -76,16 +78,22 @@ impl Slot {
     }
 }
 
-/// The screen the game is on.
+/// Where the pictures come from.
+enum Source {
+    /// The screen the game is on, and when it was last asked for in vain.
+    Screen { output: IDXGIOutput1, copy: Option<IDXGIOutputDuplication>, lost: Instant },
+    /// One eye's picture in the headset, and the part of it that is filmed.
+    Headset { mirror: Mirror, part: D3D11_BOX },
+}
+
+/// The screen the game is on, or the headset.
 pub struct Eyes {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     video: ID3D11VideoContext,
     manager: IMFDXGIDeviceManager,
-    output: IDXGIOutput1,
-    copy: Option<IDXGIOutputDuplication>,
-    lost: Instant,
-    /// The newest picture of the screen, and its shape.
+    source: Source,
+    /// The newest picture, and its shape.
     last: ID3D11Texture2D,
     from: (u32, u32),
     processor: ID3D11VideoProcessor,
@@ -104,84 +112,169 @@ pub fn shape((w, h): (u32, u32), high: u32) -> (u32, u32) {
     (nw & !1, nh & !1)
 }
 
+/// A kind of picture the graphics card's video part takes, with the same bytes as this one.
+fn plain(kind: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
+    match kind {
+        DXGI_FORMAT_R8G8B8A8_TYPELESS | DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_R8G8B8A8_UNORM_SRGB => Some(DXGI_FORMAT_R8G8B8A8_UNORM),
+        DXGI_FORMAT_B8G8R8A8_TYPELESS | DXGI_FORMAT_B8G8R8A8_UNORM | DXGI_FORMAT_B8G8R8A8_UNORM_SRGB => Some(DXGI_FORMAT_B8G8R8A8_UNORM),
+        DXGI_FORMAT_R10G10B10A2_TYPELESS | DXGI_FORMAT_R10G10B10A2_UNORM => Some(DXGI_FORMAT_R10G10B10A2_UNORM),
+        _ => None,
+    }
+}
+
+/// Asks Windows to let this app's work through while a game keeps the graphics card busy: a picture is copied in a
+/// moment, but without this it waits for the game's turn to end each time. Gives back what was granted.
+pub fn hurry(on: bool) -> &'static str {
+    use windows_sys::Win32::System::{LibraryLoader::{GetModuleHandleW, GetProcAddress}, Threading::GetCurrentProcess};
+    const NORMAL: i32 = 2;
+    let gdi: Vec<u16> = "gdi32.dll\0".encode_utf16().collect();
+    // SAFETY: gdi32 is there in every program with a window, and stays; the call is declared as in d3dkmthk.h.
+    unsafe {
+        let Some(f) = GetProcAddress(GetModuleHandleW(gdi.as_ptr()), c"D3DKMTSetProcessSchedulingPriorityClass".as_ptr().cast()) else { return "ordinary" };
+        let set: unsafe extern "system" fn(*mut std::ffi::c_void, i32) -> i32 = std::mem::transmute(f);
+        let wishes: &[(i32, &str)] = if on { &[(4, "high"), (3, "raised")] } else { &[(NORMAL, "ordinary")] };
+        wishes.iter().find(|w| set(GetCurrentProcess(), w.0) == 0).map_or("ordinary", |w| w.1)
+    }
+}
+
+/// Direct3D on this graphics card, for the video part and the encoder's threads.
+unsafe fn device(adapter: &IDXGIAdapter) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
+    let (mut device, mut context) = (None, None);
+    D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context))?;
+    let (device, context): (ID3D11Device, ID3D11DeviceContext) = (device.ok_or_else(|| other("no Direct3D device"))?, context.ok_or_else(|| other("no Direct3D context"))?);
+    // The encoder works on threads of its own.
+    let _ = device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
+    // Of the work in this app, too, the clip's goes first.
+    let _ = device.cast::<IDXGIDevice>()?.SetGPUThreadPriority(7);
+    Ok((device, context))
+}
+
 impl Eyes {
-    /// `window`: the one whose screen is meant.
-    pub fn open(window: isize, set: &Set) -> Result<Self> {
+    /// The headset if it is asked for and there; if not, it says why, and takes the screen the window `window` is on.
+    pub fn open(window: isize, set: &Set, say: impl Fn(String)) -> Result<Self> {
+        if set.view.is_some() {
+            match Self::headset(set) {
+                Ok(eyes) => return Ok(eyes),
+                Err(e) => say(format!("the screen is filmed, as the headset's picture could not be had ({}: {e}).", at())),
+            }
+        }
+        Self::screen(window, set)
+    }
+
+    fn headset(set: &Set) -> std::result::Result<Self, String> {
+        let view = set.view.ok_or("not asked for")?;
+        let told = |e: windows::core::Error| e.to_string();
         // SAFETY: plain calls in the order Direct3D asks for; everything made is owned and let go by itself.
+        unsafe {
+            AT.set("asking SteamVR for the headset's picture");
+            let all: IDXGIFactory1 = CreateDXGIFactory1().map_err(told)?;
+            let (device, context) = all.EnumAdapters(mirror::card().unwrap_or(0)).and_then(|a| device(&a)).map_err(told)?;
+            let mirror = Mirror::open(&device, view.eye)?;
+            let mut has = D3D11_TEXTURE2D_DESC::default();
+            mirror.texture.GetDesc(&mut has);
+            let kind = plain(has.Format).filter(|_| has.SampleDesc.Count == 1).ok_or_else(|| format!("a kind of picture this recorder does not know ({}, {})", has.Format.0, has.SampleDesc.Count))?;
+            let [x, y, w, h] = crop(&mirror.eye, (has.Width, has.Height), [mirror.aim[0], mirror.aim[1] + view.up], view.much);
+            let part = D3D11_BOX { left: x, top: y, front: 0, right: x + w, bottom: y + h, back: 1 };
+            Self::with(device, context, Source::Headset { mirror, part }, (w, h), kind, set).map_err(told)
+        }
+    }
+
+    fn screen(window: isize, set: &Set) -> Result<Self> {
+        // SAFETY: as above.
         unsafe {
             AT.set("finding the game's screen");
             let monitor = MonitorFromWindow(HWND(window as *mut _), MONITOR_DEFAULTTOPRIMARY);
             let (adapter, output) = screen(monitor)?;
             AT.set("starting the graphics card's video part");
-            let (mut device, mut context) = (None, None);
-            D3D11CreateDevice(&adapter, D3D_DRIVER_TYPE_UNKNOWN, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context))?;
-            let (device, context) = (device.ok_or_else(|| other("no Direct3D device"))?, context.ok_or_else(|| other("no Direct3D context"))?);
-            // The encoder works on threads of its own.
-            let _ = device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
-            let (mut token, mut manager) = (0, None);
-            MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
-            let manager = manager.ok_or_else(|| other("no device manager"))?;
-            manager.ResetDevice(&device, token)?;
-
+            let (device, context) = device(&adapter)?;
             AT.set("asking for the screen's picture");
             let copy = output.DuplicateOutput(&device)?;
             let mode = copy.GetDesc().ModeDesc;
-            let from = (mode.Width, mode.Height);
-            let to = shape(from, set.high);
-            AT.set("preparing the pictures");
-            let last = texture(&device, from, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE)?;
-
-            // The graphics card's own video part makes the picture smaller and turns its colours into video's.
-            let maker: ID3D11VideoDevice = device.cast()?;
-            let rate = DXGI_RATIONAL { Numerator: set.fps, Denominator: 1 };
-            let content = D3D11_VIDEO_PROCESSOR_CONTENT_DESC { InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, InputFrameRate: rate, InputWidth: from.0, InputHeight: from.1, OutputFrameRate: rate, OutputWidth: to.0, OutputHeight: to.1, Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL };
-            let kinds = maker.CreateVideoProcessorEnumerator(&content)?;
-            let processor = maker.CreateVideoProcessor(&kinds, 0)?;
-            let video: ID3D11VideoContext = context.cast()?;
-            if let Ok(v) = video.cast::<ID3D11VideoContext1>() {
-                v.VideoProcessorSetStreamColorSpace1(&processor, 0, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
-                v.VideoProcessorSetOutputColorSpace1(&processor, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
-            }
-            video.VideoProcessorSetStreamFrameFormat(&processor, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
-            // No sharpening or smoothing of the driver's own.
-            video.VideoProcessorSetStreamAutoProcessingMode(&processor, 0, false);
-            let mut view = None;
-            let desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC { FourCC: 0, ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D, Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPIV { MipSlice: 0, ArraySlice: 0 } } };
-            maker.CreateVideoProcessorInputView(&last, &kinds, &desc, Some(&mut view))?;
-            let view = view.ok_or_else(|| other("no view of the picture"))?;
-            let mut slots = Vec::new();
-            for _ in 0..SLOTS {
-                slots.push(slot(&device, &maker, &kinds, to)?);
-            }
-            Ok(Eyes { device, context, video, manager, output, copy: Some(copy), lost: Instant::now(), last, from, processor, view, slots, to, seen: false })
+            Self::with(device, context, Source::Screen { output, copy: Some(copy), lost: Instant::now() }, (mode.Width, mode.Height), DXGI_FORMAT_B8G8R8A8_UNORM, set)
         }
     }
 
-    /// Waits this long at most for the screen to change. True when there is a new picture.
+    /// `from`: how large its pictures are, `kind`: of what kind.
+    unsafe fn with(device: ID3D11Device, context: ID3D11DeviceContext, source: Source, from: (u32, u32), kind: DXGI_FORMAT, set: &Set) -> Result<Self> {
+        let (mut token, mut manager) = (0, None);
+        MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
+        let manager = manager.ok_or_else(|| other("no device manager"))?;
+        manager.ResetDevice(&device, token)?;
+        let to = shape(from, set.high);
+        AT.set("preparing the pictures");
+        let last = texture(&device, from, kind, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE)?;
+
+        // The graphics card's own video part makes the picture smaller and turns its colours into video's.
+        let maker: ID3D11VideoDevice = device.cast()?;
+        let rate = DXGI_RATIONAL { Numerator: set.fps, Denominator: 1 };
+        let content = D3D11_VIDEO_PROCESSOR_CONTENT_DESC { InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, InputFrameRate: rate, InputWidth: from.0, InputHeight: from.1, OutputFrameRate: rate, OutputWidth: to.0, OutputHeight: to.1, Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL };
+        let kinds = maker.CreateVideoProcessorEnumerator(&content)?;
+        let processor = maker.CreateVideoProcessor(&kinds, 0)?;
+        let video: ID3D11VideoContext = context.cast()?;
+        if let Ok(v) = video.cast::<ID3D11VideoContext1>() {
+            v.VideoProcessorSetStreamColorSpace1(&processor, 0, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+            v.VideoProcessorSetOutputColorSpace1(&processor, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
+        }
+        video.VideoProcessorSetStreamFrameFormat(&processor, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
+        // No sharpening or smoothing of the driver's own.
+        video.VideoProcessorSetStreamAutoProcessingMode(&processor, 0, false);
+        let mut view = None;
+        let desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC { FourCC: 0, ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D, Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPIV { MipSlice: 0, ArraySlice: 0 } } };
+        maker.CreateVideoProcessorInputView(&last, &kinds, &desc, Some(&mut view))?;
+        let view = view.ok_or_else(|| other("no view of the picture"))?;
+        let mut slots = Vec::new();
+        for _ in 0..SLOTS {
+            slots.push(slot(&device, &maker, &kinds, to)?);
+        }
+        Ok(Eyes { device, context, video, manager, source, last, from, processor, view, slots, to, seen: false })
+    }
+
+    /// What is filmed, for the log.
+    pub fn what(&self) -> String {
+        let (w, h) = self.from;
+        match &self.source {
+            Source::Screen { .. } => format!("the screen, {w}x{h}"),
+            Source::Headset { mirror, .. } => format!("the headset's {} eye, {w}x{h} of its picture", if mirror.eye.reach[1] > -mirror.eye.reach[0] { "right" } else { "left" }),
+        }
+    }
+
+    /// Takes the newest picture, waiting this long at most for a change of the screen. True when there is a new one.
     pub fn look(&mut self, wait: Duration) -> Result<bool> {
+        let (output, copy, lost) = match &mut self.source {
+            Source::Headset { mirror, part } => {
+                if !mirror.alive() {
+                    return Err(other("SteamVR closed, and the headset's picture with it"));
+                }
+                // SAFETY: the part lies within the texture, and both are of one kind.
+                unsafe { self.context.CopySubresourceRegion(&self.last, 0, 0, 0, 0, &mirror.texture, 0, Some(part)) };
+                self.seen = true;
+                return Ok(true);
+            }
+            Source::Screen { output, copy, lost } => (output, copy, lost),
+        };
         // SAFETY: the picture is copied before it is handed back.
         unsafe {
-            let Some(copy) = &self.copy else {
+            let Some(now) = copy else {
                 std::thread::sleep(wait);
                 // Taken away for a moment, as when another program goes full screen or Windows asks for a yes.
-                if self.lost.elapsed() > Duration::from_millis(300) {
-                    self.lost = Instant::now();
-                    if let Ok(copy) = self.output.DuplicateOutput(&self.device) {
-                        let mode = copy.GetDesc().ModeDesc;
+                if lost.elapsed() > Duration::from_millis(300) {
+                    *lost = Instant::now();
+                    if let Ok(new) = output.DuplicateOutput(&self.device) {
+                        let mode = new.GetDesc().ModeDesc;
                         if (mode.Width, mode.Height) != self.from {
                             return Err(other("the screen changed its size"));
                         }
-                        self.copy = Some(copy);
+                        *copy = Some(new);
                     }
                 }
                 return Ok(false);
             };
             let (mut info, mut got) = (DXGI_OUTDUPL_FRAME_INFO::default(), None);
-            match copy.AcquireNextFrame(wait.as_millis() as u32, &mut info, &mut got) {
+            match now.AcquireNextFrame(wait.as_millis() as u32, &mut info, &mut got) {
                 Ok(()) => {}
                 Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(false),
                 Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => {
-                    (self.copy, self.lost) = (None, Instant::now());
+                    (*copy, *lost) = (None, Instant::now());
                     return Ok(false);
                 }
                 Err(e) => return Err(e),
@@ -192,7 +285,7 @@ impl Eyes {
                 Some(got) => got.cast::<ID3D11Texture2D>().map(|t| self.context.CopyResource(&self.last, &t)),
                 None => Ok(()),
             };
-            copy.ReleaseFrame()?;
+            now.ReleaseFrame()?;
             done?;
             self.seen |= new;
             Ok(new)
@@ -309,8 +402,9 @@ pub struct Film {
     sound: Option<u32>,
     pub path: PathBuf,
     pub began: Instant,
-    /// When the last picture was written, in seconds, and how many were.
+    /// When the last picture was written, in seconds, how many were, and when the next is due.
     last: f64,
+    beat: Beat,
     pub pictures: u32,
     pub missed: u32,
     /// Moments of sound written so far.
@@ -389,7 +483,7 @@ impl Film {
             AT.set("beginning the file");
             writer.BeginWriting()?;
             AT.set("filming");
-            Ok(Film { writer, video, sound, path: path.to_owned(), began: Instant::now(), last: f64::MIN, pictures: 0, missed: 0, heard: 0 })
+            Ok(Film { writer, video, sound, path: path.to_owned(), began: Instant::now(), last: f64::MIN, beat: Beat::default(), pictures: 0, missed: 0, heard: 0 })
         }
     }
 
@@ -397,20 +491,25 @@ impl Film {
         self.began.elapsed().as_secs_f64()
     }
 
-    /// Writes the newest picture if it is time for one: at most `fps` a second, and now and then without a new one.
-    pub fn picture(&mut self, eyes: &mut Eyes, new: bool, fps: u32) -> Result<()> {
+    /// How long until the next picture is due, in seconds, at so many a second.
+    pub fn left(&self, rate: f64) -> f64 {
+        self.beat.left(self.long(), rate)
+    }
+
+    /// Writes the newest picture, now that one is due. Without a new one it does so only now and then.
+    pub fn picture(&mut self, eyes: &mut Eyes, new: bool, rate: f64) -> Result<()> {
         let now = self.long();
-        let gone = now - self.last;
-        if !eyes.seen || (!new && gone < 0.5) || gone < 0.9 / f64::from(fps) {
+        if !eyes.seen || (!new && now - self.last < 0.5) {
             return Ok(());
         }
+        self.beat.done(now, rate);
         // SAFETY: the sample is ours; the writer keeps it until it is encoded, and only then is it used again.
         unsafe {
             match eyes.picture()? {
                 None => self.missed += 1,
                 Some(s) => {
                     s.SetSampleTime((now * SECOND) as i64)?;
-                    s.SetSampleDuration((SECOND / f64::from(fps)) as i64)?;
+                    s.SetSampleDuration((SECOND / rate) as i64)?;
                     self.writer.WriteSample(self.video, s)?;
                     (self.last, self.pictures) = (now, self.pictures + 1);
                 }
@@ -533,5 +632,17 @@ pub fn check(path: &Path) -> Result<(f64, u32, bool)> {
             }
         }
         Ok((end as f64 / SECOND, pictures, streams.contains(&MFMediaType_Audio)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_is_asked_for_an_earlier_turn_and_back() {
+        // Whatever it grants, it is a word for the log, and nothing falls over.
+        assert!(["high", "raised", "ordinary"].contains(&hurry(true)));
+        assert_eq!(hurry(false), "ordinary");
     }
 }

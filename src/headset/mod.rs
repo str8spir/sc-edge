@@ -8,6 +8,8 @@ pub mod edit;
 pub mod from_settings;
 pub mod gaze;
 pub mod knee;
+#[cfg(windows)]
+pub mod mirror;
 pub mod sample;
 pub mod stage;
 #[cfg(windows)]
@@ -121,6 +123,14 @@ impl Headset {
     pub fn in_steamvr(&self) -> bool {
         let s = self.lock();
         s.options.steamvr && s.steamvr_state == steam_shows()
+    }
+
+    /// Whether there is a finished picture of the headset to film.
+    pub fn filmable(&self) -> bool {
+        #[cfg(windows)]
+        return mirror::there();
+        #[cfg(not(windows))]
+        false
     }
 
     /// How much larger than they show the visor's parts are drawn, so that one is sharp when it grows.

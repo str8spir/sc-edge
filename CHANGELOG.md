@@ -1,6 +1,15 @@
 # Changelog
 
 ```
+NEW IN 0.33.0
+Clips (page Clips)
+- In VR a clip now shows what you see in the headset: the game with the helmet visor and the HUD on it, and nothing of
+  your desktop. It needs SteamVR. The section "In VR" has which eye, how much of your view, higher or lower, and the way
+  back to filming the screen. Without a picture from SteamVR the screen is filmed, and the log says why.
+- Steadier clips while VR keeps the graphics card busy: this app's work gets an earlier turn on it, no picture is
+  fetched that is not used, and where there is still no time for 60 a second it makes fewer, evenly spaced ones.
+- The log says what is filmed, and how many pictures a second there was time for.
+
 NEW IN 0.32.1
 Eye tracking, after a code review
 - The ring where you look takes ten pictures a second at most, and the gaze ends when SteamVR closes.

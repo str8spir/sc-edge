@@ -11,6 +11,13 @@ pub struct Eye {
     pub turn: [f32; 12],
 }
 
+/// Straight ahead, fifty degrees each way.
+impl Default for Eye {
+    fn default() -> Self {
+        Eye { reach: [-1.19, 1.19, -1.19, 1.19], turn: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0] }
+    }
+}
+
 impl Eye {
     /// Where a point of its picture lies as seen from the head. SteamVR counts the picture from -1 to 1, up and right.
     pub fn ray(&self, [x, y]: [f32; 2]) -> [f32; 3] {
@@ -18,6 +25,16 @@ impl Eye {
         let v = [(x * (right - left) + right + left) / 2.0, (y * (bottom - top) + bottom + top) / 2.0, -1.0];
         let long = v.iter().map(|c| c * c).sum::<f32>().sqrt();
         std::array::from_fn(|r| (0..3).map(|c| self.turn[r * 4 + c] * v[c]).sum::<f32>() / long)
+    }
+
+    /// Where in its picture is what lies so many degrees to the right and up: shares of it from the left and the top.
+    pub fn place(&self, [across, up]: [f32; 2]) -> Option<[f32; 2]> {
+        let [left, right, top, bottom] = self.reach;
+        let ((s, c), (su, cu)) = (across.to_radians().sin_cos(), up.to_radians().sin_cos());
+        let d = [s * cu, su, -c * cu];
+        // Turned back by the eye's own turn.
+        let v: [f32; 3] = std::array::from_fn(|c| (0..3).map(|r| self.turn[r * 4 + c] * d[r]).sum());
+        (v[2] < -0.05 && right > left && bottom > top).then(|| [(v[0] / -v[2] - left) / (right - left), (bottom + v[1] / v[2]) / (bottom - top)])
     }
 }
 

@@ -12,6 +12,9 @@ use crate::settings::Settings;
 
 #[cfg(windows)]
 pub mod film;
+pub mod view;
+
+use view::View;
 
 /// Held this long, the button starts or stops a recording; let go sooner, it saves the last half minute.
 const HOLD: f64 = 0.6;
@@ -35,16 +38,21 @@ pub struct Set {
     pub high: u32,
     pub fps: u32,
     pub sound: bool,
+    /// What is seen in the headset instead of the screen, and how.
+    pub view: Option<View>,
 }
 
 impl Set {
-    fn of(s: &Settings) -> Self {
+    /// `headset`: the game is in it now, and SteamVR has a picture of it.
+    fn of(s: &Settings, headset: bool) -> Self {
+        let n = |id: &str| s.number(id) as f32;
+        let view = View { eye: usize::from(s.text("clips.vr_eye") != "left"), much: n("clips.vr_much") / 100.0, up: n("clips.vr_up") };
         let high = match s.text("clips.size").as_str() {
             "1080p" => 1080,
             "as-the-screen" => 0,
             _ => 1440,
         };
-        Set { high, fps: s.text("clips.speed").parse().unwrap_or(60), sound: s.flag("clips.sound") }
+        Set { high, fps: s.text("clips.speed").parse().unwrap_or(60), sound: s.flag("clips.sound"), view: Some(view).filter(|_| headset && s.text("clips.vr") == "headset") }
     }
 }
 
@@ -65,6 +73,8 @@ pub enum Told {
     Recording,
     Keeping,
     Idle,
+    /// Something for the log, and nothing more.
+    Word(String),
     /// A finished clip: its file, when it began and how long it is; and what there is to say about it.
     Saved(PathBuf, Instant, f64, String),
     Failed(String),
@@ -199,12 +209,12 @@ impl Clips {
         self.said = Some((t + SAID, words.into()));
     }
 
-    fn record(&mut self, t: f64, s: &Settings) {
+    fn record(&mut self, t: f64, set: Set) {
         if matches!(self.now, Now::Recording(_)) {
             self.ask(Ask::Stop);
             self.say(t, "Recording ended, saving");
         } else {
-            self.ask(Ask::Record(Set::of(s)));
+            self.ask(Ask::Record(set));
         }
     }
 
@@ -248,9 +258,10 @@ impl Clips {
     }
 
     /// `button`: the clip button is down. `keys`: those for recording and for saving are. `game`: the game runs.
-    pub fn step(&mut self, t: f64, s: &Settings, button: bool, keys: [bool; 2], game: bool, note: &mut dyn FnMut(&str)) -> Step {
+    /// `headset`: in the headset, with a picture of it to be had.
+    pub fn step(&mut self, t: f64, s: &Settings, button: bool, keys: [bool; 2], game: bool, headset: bool, note: &mut dyn FnMut(&str)) -> Step {
         let mut step = Step::default();
-        let set = Set::of(s);
+        let set = Set::of(s, headset);
         let wanted = Some(set).filter(|_| s.flag("clips.keep") && game);
         if wanted != self.keeping && t >= self.again {
             self.keeping = wanted;
@@ -281,7 +292,7 @@ impl Clips {
             }
         }
         if wish.0 {
-            self.record(t, s);
+            self.record(t, set);
         } else if wish.1 {
             self.save(t);
         }
@@ -301,6 +312,7 @@ impl Clips {
                     note("Clips: the last 30 seconds are kept ready.");
                 }
                 Told::Idle => self.now = Now::Off,
+                Told::Word(words) => note(&format!("Clips: {words}")),
                 Told::Saved(path, began, long, words) => {
                     let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                     self.write_list(s, &path, began, long, note);
@@ -396,18 +408,21 @@ impl Clips {
     }
 }
 
-/// `--clip-test`: films the screen for half a minute both ways and writes into a log of its own how that went. The
-/// clips go into the tests' folder.
+/// `--clip-test`: films the screen for half a minute both ways, and the headset if SteamVR runs and SC Edge does not, and
+/// writes into a log of its own how that went. The clips go into the tests' folder.
 pub fn trial(home: &crate::home::Home) {
     let Ok((path, file)) = home.new_log() else { return };
-    let log = crate::journal::Journal::to(path, file);
+    let log = std::sync::Arc::new(crate::journal::Journal::to(path, file));
     log.catch_faults();
     log.say(&format!("SC Edge {}: trying the clip recorder.", env!("CARGO_PKG_VERSION")));
     let (to, asks) = std::sync::mpsc::channel();
     let (tell, from) = std::sync::mpsc::channel();
     let folder = home.tests().join("clips");
     std::thread::spawn(move || work(asks, tell, folder));
-    let set = Set { high: 1440, fps: 60, sound: true };
+    let headset = crate::headset::Headset::new(crate::headset::Options { kneeboard: false, ..Default::default() });
+    let words = log.clone();
+    headset.start(move |s| words.say(s));
+    let set = Set { high: 1440, fps: 60, sound: true, view: None };
     // What is said within so many seconds; true once a clip is there or it failed.
     let hear = |secs: u64| {
         let until = Instant::now() + std::time::Duration::from_secs(secs);
@@ -422,8 +437,15 @@ pub fn trial(home: &crate::home::Home) {
         }
         false
     };
-    let tries = [(Ask::Keep(Some(set)), 23, Ask::Save), (Ask::Record(Set { high: 1080, fps: 30, ..set }), 5, Ask::Stop)];
+    let mut tries = vec![(Ask::Keep(Some(set)), 23, Ask::Save), (Ask::Record(Set { high: 1080, fps: 30, ..set }), 5, Ask::Stop)];
+    // By now it is there if SteamVR is, as the first two take half a minute.
+    let view = Some(View { eye: 1, much: 1.0, up: 0.0 });
+    tries.push((Ask::Record(Set { view, ..set }), 8, Ask::Stop));
     for (begin, long, end) in tries {
+        if matches!(begin, Ask::Record(Set { view: Some(_), .. })) && !headset.filmable() {
+            log.say("No SteamVR, or SC Edge has it: the headset is not tried.");
+            continue;
+        }
         log.say(&format!("{begin:?}"));
         let _ = to.send(begin);
         if !hear(long) {
@@ -451,6 +473,7 @@ fn listed(folder: &Path) -> Vec<serde_json::Value> {
 #[cfg(windows)]
 mod here {
     use super::film::{self, Ears, Eyes, Film};
+    use super::view::Pace;
     use super::*;
     use std::sync::{Arc, Mutex};
     use std::thread::JoinHandle;
@@ -490,6 +513,10 @@ mod here {
     struct Camera {
         set: Set,
         eyes: Eyes,
+        pace: Pace,
+        since: Instant,
+        /// How many pictures were left out in all.
+        missed: u32,
         /// None without a playback device, and since when.
         ears: Option<Ears>,
         deaf: Instant,
@@ -497,23 +524,43 @@ mod here {
         sound: bool,
         film: Film,
         heard: Vec<u8>,
+        _hurry: Hurry,
+    }
+
+    struct Hurry;
+
+    /// Nothing is filmed any more: the game has the graphics card to itself again.
+    impl Drop for Hurry {
+        fn drop(&mut self) {
+            film::hurry(false);
+        }
     }
 
     impl Camera {
-        fn start(set: Set, path: &Path) -> windows::core::Result<Self> {
+        fn start(set: Set, path: &Path, tell: &Sender<Told>) -> windows::core::Result<Self> {
             // SAFETY: a plain question.
             let window = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } as isize;
-            let eyes = Eyes::open(window, &set)?;
+            let eyes = Eyes::open(window, &set, |s| drop(tell.send(Told::Word(s))))?;
+            let _ = tell.send(Told::Word(format!("filming {}. Its turn on the graphics card: {}.", eyes.what(), film::hurry(true))));
             // Without a playback device the clip is silent.
             let ears = if set.sound { Ears::open().ok() } else { None };
             let film = Film::open(path, &eyes, &set, ears.is_some())?;
-            Ok(Camera { set, eyes, sound: ears.is_some(), ears, deaf: Instant::now(), film, heard: Vec::new() })
+            Ok(Camera { set, eyes, pace: Pace::new(set.fps), since: Instant::now(), missed: 0, sound: ears.is_some(), ears, deaf: Instant::now(), film, heard: Vec::new(), _hurry: Hurry })
         }
 
         /// One turn: a picture if there is one, and the sound.
         fn turn(&mut self) -> windows::core::Result<()> {
-            let new = self.eyes.look(Duration::from_millis(5))?;
-            self.film.picture(&mut self.eyes, new, self.set.fps)?;
+            let rate = self.pace.rate();
+            let left = self.film.left(rate);
+            if left > 0.0 {
+                // No picture is fetched that is not used: each costs the game a little of the graphics card.
+                std::thread::sleep(Duration::from_secs_f64(left.min(0.005)));
+            } else {
+                let new = self.eyes.look(Duration::from_millis(5))?;
+                self.film.picture(&mut self.eyes, new, rate)?;
+            }
+            self.missed += std::mem::take(&mut self.film.missed);
+            self.pace.step(self.since.elapsed().as_secs_f64(), self.missed);
             // A headset pulled out is no reason to stop: silence, until there is something to listen to again.
             if self.ears.as_ref().is_some_and(|e| e.listen(&mut self.heard).is_err()) {
                 (self.ears, self.deaf) = (None, Instant::now());
@@ -530,10 +577,11 @@ mod here {
         }
     }
 
-    fn told_of(path: PathBuf, began: Instant, tell: &Sender<Told>, missed: u32) {
+    /// `missed`: how many pictures were left out, and how many a second the graphics card kept up with in the end.
+    fn told_of(path: PathBuf, began: Instant, tell: &Sender<Told>, missed: Option<(u32, f64)>) {
         let size = std::fs::metadata(&path).map_or(0, |m| m.len()) / 1_000_000;
         let _ = tell.send(match film::check(&path) {
-            Ok((long, pictures, sound)) => Told::Saved(path, began, long, format!("{long:.1} s, {pictures} pictures{}, {}, {size} MB", if missed > 0 { format!(" ({missed} left out)") } else { String::new() }, if sound { "with sound" } else { "no sound" })),
+            Ok((long, pictures, sound)) => Told::Saved(path, began, long, format!("{long:.1} s, {pictures} pictures{}, {}, {size} MB", missed.filter(|m| m.0 > 0).map_or_else(String::new, |(n, rate)| format!(" ({n} left out, {rate:.0} a second at the end)")), if sound { "with sound" } else { "no sound" })),
             Err(e) => Told::Lost(format!("{} was written but cannot be read back: {e}", path.display())),
         });
     }
@@ -574,7 +622,7 @@ mod here {
                 Ok(Ask::Record(set)) => {
                     (camera, kept) = (None, VecDeque::new());
                     let path = folder.join(format!("{}.mp4", crate::home::stamp()));
-                    match std::fs::create_dir_all(&folder).map_err(windows::core::Error::from).and_then(|()| Camera::start(set, &path)) {
+                    match std::fs::create_dir_all(&folder).map_err(windows::core::Error::from).and_then(|()| Camera::start(set, &path, &tell)) {
                         Ok(c) => {
                             (camera, recording) = (Some(c), true);
                             let _ = tell.send(Told::Recording);
@@ -585,7 +633,7 @@ mod here {
                 Ok(Ask::Stop) if recording => {
                     recording = false;
                     if let Some(c) = camera.take() {
-                        let (began, missed) = (c.film.began, c.film.missed);
+                        let (began, missed) = (c.film.began, Some((c.missed, c.pace.rate())));
                         match c.film.close() {
                             Ok(path) => told_of(path, began, &tell, missed),
                             Err(e) => failed(e),
@@ -614,7 +662,7 @@ mod here {
                             let files: Vec<PathBuf> = these.iter().map(|p| p.path.clone()).collect();
                             let done = film::begin().and_then(|()| Ok(std::fs::create_dir_all(&folder)?)).and_then(|()| film::join(&files, &path));
                             match done {
-                                Ok(()) => told_of(path, began, &tell, 0),
+                                Ok(()) => told_of(path, began, &tell, None),
                                 Err(e) => {
                                     let _ = std::fs::remove_file(&path);
                                     let _ = tell.send(Told::Lost(format!("the parts could not be put together: {e}")));
@@ -639,7 +687,7 @@ mod here {
             }
             if camera.is_none() && !recording {
                 if let Some(set) = keep {
-                    match std::fs::create_dir_all(&parts).map_err(windows::core::Error::from).and_then(|()| Camera::start(set, &part())) {
+                    match std::fs::create_dir_all(&parts).map_err(windows::core::Error::from).and_then(|()| Camera::start(set, &part(), &tell)) {
                         Ok(c) => {
                             camera = Some(c);
                             let _ = tell.send(Told::Keeping);
@@ -666,7 +714,7 @@ mod here {
             if let Err(e) = turned {
                 // What there is of a recording is kept.
                 let c = camera.take().expect("it was there");
-                let (began, missed) = (c.film.began, c.film.missed);
+                let (began, missed) = (c.film.began, Some((c.missed, c.pace.rate())));
                 match c.film.close() {
                     Ok(path) if recording => told_of(path, began, &tell, missed),
                     _ => {}
@@ -726,9 +774,9 @@ mod tests {
         }
         let mut c = Clips::with(dir.clone(), slow);
         let mut said = Vec::new();
-        c.step(0.0, &s, false, [true, false], true, &mut |_| {});
+        c.step(0.0, &s, false, [true, false], true, false, &mut |_| {});
         std::thread::sleep(std::time::Duration::from_millis(50));
-        c.step(0.1, &s, false, [false; 2], true, &mut |_| {});
+        c.step(0.1, &s, false, [false; 2], true, false, &mut |_| {});
         assert!(c.filming());
         c.pressed("Circle".into(), "pad B".into());
         c.end();
@@ -770,7 +818,7 @@ mod tests {
             let mut ticks = 0;
             for _ in 0..(secs / 0.05) as u32 {
                 t += 0.05;
-                ticks += u32::from(c.step(t, s, button, [false; 2], true, &mut |w| log.push(w.to_owned())).tick);
+                ticks += u32::from(c.step(t, s, button, [false; 2], true, false, &mut |w| log.push(w.to_owned())).tick);
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
             (ticks, t)

@@ -15,9 +15,9 @@
 
 **[Watch the full video (about 3 minutes, no sound)](docs/video/sc-edge-montage.mp4)** (made before 0.27.3)
 
-**New in 0.32.1, not yet tried on real hardware:** one single program with a Start and a Logs page, start with Windows, a clip recorder, an AI helper and a new way of reading the controller. Since 0.27.3 also: nine HUD designs, a HUD you can take apart, red alert, check lists and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
+**New in 0.33.0, not yet tried on real hardware:** one single program with a Start and a Logs page, start with Windows, a clip recorder, an AI helper and a new way of reading the controller. Since 0.27.3 also: nine HUD designs, a HUD you can take apart, red alert, check lists and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
 
-[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0321) · [Build](#build)
+[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0330) · [Build](#build)
 
 ## The story
 
@@ -204,6 +204,7 @@ Most have a Test button on page Ideas that shows them without the game.
 
 - Mute + D-pad right: tap to save the last 30 seconds, hold to start and end a recording. Ctrl+Alt+S and Ctrl+Alt+R do the same.
 - The last 30 seconds are only kept ready after you switch that on. Clips land in your Videos folder with a list of your presses, and can leave the HUD out.
+- In VR a clip shows what you see in the headset, the game with the visor and HUD and nothing of your desktop. It needs SteamVR, and it has not been tried with a real headset yet.
 
 ### AI helper (new, not proven yet)
 
@@ -282,7 +283,7 @@ The voice files are downloaded when you press their button in the settings: Vosk
 Cross-building from Linux: add `--target x86_64-pc-windows-gnu` (needs `mingw-w64`).
 `cargo run --example preview <existing folder>` draws the HUD pictures without the game.
 
-## How to use it (version 0.32.1)
+## How to use it (version 0.33.0)
 
 ### Before the first start
 

@@ -66,7 +66,8 @@ default = "1440p"
 [[section.control]]
 key = "speed"
 type = "choice"
-label = "Pictures a second"
+label = "Pictures a second at most"
+help = "Fewer, but evenly spaced, while the graphics card has no time for so many."
 options = ["30", "60"]
 default = "60"
 
@@ -74,8 +75,49 @@ default = "60"
 key = "hud"
 type = "toggle"
 label = "The HUD is in the picture"
-help = "Off: you still see it, the clip does not. Needs Windows 10 of 2020 or newer."
+help = "Off: you still see it, the clip does not. Needs Windows 10 of 2020 or newer. In the headset it is always in."
 default = true
+
+[[section]]
+title = "In VR"
+help = "Takes effect with the next recording."
+
+[[section.control]]
+key = "vr"
+type = "choice"
+label = "What is filmed while you play in the headset"
+help = "headset: what you see in there, the helmet visor and the HUD included, and nothing of your desktop. It needs SteamVR. screen: your monitor, as without VR."
+options = ["headset", "screen"]
+default = "headset"
+
+[[section.control]]
+key = "vr_eye"
+type = "choice"
+label = "Which eye"
+options = ["right", "left"]
+default = "right"
+
+[[section.control]]
+key = "vr_much"
+type = "slider"
+label = "How much of your view"
+help = "Less is a closer picture."
+min = 40
+max = 100
+step = 5
+unit = "%"
+default = 100
+
+[[section.control]]
+key = "vr_up"
+type = "slider"
+label = "Higher or lower"
+help = "At 0 the middle of the visor is in the middle of the picture, or your eye level without the visor."
+min = -20
+max = 20
+step = 1
+unit = "°"
+default = 0
 
 [[section]]
 title = "The rest"
