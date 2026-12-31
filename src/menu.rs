@@ -65,6 +65,7 @@ pub const OPTIONS: &[Row] = &[
     own("gyro aim", "gyro"),
     own("hide HUD", "hud"),
     own("clear cards", "clear"),
+    own("visor: move parts", "visor-edit"),
     own("reset buttons", "reset"),
 ];
 
@@ -72,6 +73,8 @@ pub const OPTIONS: &[Row] = &[
 pub struct Menu {
     pub kind: Kind,
     pub at: usize,
+    /// The game shows in a headset: what is only for there comes along.
+    pub vr: bool,
 }
 
 impl Menu {
@@ -81,7 +84,7 @@ impl Menu {
             Kind::Ship => SHIP,
             Kind::Options => OPTIONS,
         };
-        all.iter().filter(|r| r.act != "none" || direct.contains(r.cmd)).copied().collect()
+        all.iter().filter(|r| if r.act == "visor-edit" { self.vr } else { r.act != "none" || direct.contains(r.cmd) }).copied().collect()
     }
 
     pub fn title(&self) -> &'static str {

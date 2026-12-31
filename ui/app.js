@@ -90,7 +90,7 @@ function slider(c, value, send, was) {
   const part = (v) => (v - min) / (max - min);
   const at = (v) => `${part(v) * 100}%`;
   const digits = (String(step).split(".")[1] ?? "").length;
-  const words = (v) => `${Number(v).toFixed(digits)}${c.unit ? (c.unit === "%" ? "%" : ` ${c.unit}`) : ""}`;
+  const words = (v) => `${Number(v).toFixed(digits)}${c.unit ? ("%°".includes(c.unit) ? c.unit : ` ${c.unit}`) : ""}`;
   const out = el("output");
   const input = el("input", { type: "range", min, max, step, "aria-label": c.label });
   const show = (v) => { input.value = v; look(); };
@@ -156,6 +156,11 @@ function field(c, value, send, was) {
   return { box: el("div", { className: "field" }), show: () => {} };
 }
 
+const sent = (page, c) => {
+  if (c.key !== "visor-edit") toast(`${c.label}: sent to the app.`);
+  else if (state.status.vr?.seen) toast("Put the headset on: the sticks move the visor now, and Cross keeps it.");
+  else toast("Nothing shows the HUD yet. Start SteamVR first, or open its tab in OpenKneeboard.", "bad");
+};
 const playing = (test, page) => () => toast(page && !page.startsWith("haptics") && page !== "play" ? "Shown for a few seconds: look at the HUD, and hold the controller." : `Playing on the controller: ${test}. Pull R2 to feel the trigger.`);
 
 /** One setting as a row, which keeps itself up to date. */
@@ -165,7 +170,7 @@ function row(page, c) {
   const hints = c.hints ?? {};
   const words = () => [c.help, hints[v().value], c.restart ? "Applies at the next start." : ""].filter(Boolean).join(" ");
   const help = (words() || c.hints) && el("small", {}, words());
-  const f = c.type === "button" ? { box: el("div", { className: "field" }, el("button", { onclick: () => app.command(page.id, c.key).then(() => toast(`${c.label}: sent to the app.`)) }, c.label)), show: () => {} }
+  const f = c.type === "button" ? { box: el("div", { className: "field" }, el("button", { onclick: () => app.command(page.id, c.key).then(() => sent(page.id, c)) }, c.label)), show: () => {} }
     : c.type === "note" ? { box: el("div"), show: () => {} }
     : field(c, v().value, (x) => app.set(id, x), v().default);
   const back = el("button", { className: "reset", title: "Back to the default", "aria-label": `Reset ${c.label}`, onclick: () => app.reset(id) }, "Reset");

@@ -65,7 +65,7 @@ fn main() {
         }
         if held == "setup" || held == "options-menu" {
             m.direct = sc_edge::direct::COMMANDS.iter().map(|c| c.0.to_owned()).collect();
-            m.menu = Some(sc_edge::menu::Menu { kind: if held == "setup" { sc_edge::menu::Kind::Ship } else { sc_edge::menu::Kind::Options }, at: 8 });
+            m.menu = Some(sc_edge::menu::Menu { kind: if held == "setup" { sc_edge::menu::Kind::Ship } else { sc_edge::menu::Kind::Options }, at: 8, vr: false });
         }
         if held == "locked" {
             m.latched = true;

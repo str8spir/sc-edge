@@ -1100,7 +1100,7 @@ impl Mapper {
                 None
             };
             if let Some(kind) = kind {
-                self.menu = if self.menu.is_some_and(|m| m.kind == kind) { None } else { Some(Menu { kind, at: 0 }) };
+                self.menu = if self.menu.is_some_and(|m| m.kind == kind) { None } else { Some(Menu { kind, at: 0, vr: self.place.vr }) };
                 self.eaten |= bit("touchpad");
                 return;
             }

@@ -1,6 +1,19 @@
 # Changelog
 
 ```
+NEW IN 0.31.0
+The helmet visor (page VR), after its first evening in a headset
+- Set it up while you look at it: the button "Set it up in the headset", or in the pad menu (Mute + touchpad) "visor: move
+  parts". The controller has it to itself then and the game sees nothing of it. D-pad left and right choose, first the whole
+  visor, its shape, how near the middle things stand and its lines, then each of ten parts by itself. The left stick moves,
+  the right one sizes, Square leaves a part out, Triangle puts it back to normal, Cross is done, Circle takes all of it back.
+  Parts with nothing to show just then have an example in them.
+- The same as sliders: width and height apart from each other, size of everything, nearer the middle from the sides and from
+  above and below (the lines stay), distance from your eyes, curve, higher or lower, left or right.
+- What is on the visor keeps its size however wide it is. Up to now a narrower one made everything smaller.
+- Seven more designs for the lines: arcs, brackets, hexes, circuit, ticks, wings, hairline.
+- A bright line under a see-through box no longer turns green.
+
 NEW IN 0.30.2
 - Enough fuel for the way back: a jump cut short teaches the app nothing, where it learned far too low a cost from it. Out
   of the seat and back in the middle of a jump, the rest of the way is not taken for all of it.

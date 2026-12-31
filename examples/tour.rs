@@ -151,9 +151,14 @@ fn main() {
                 }
                 let b = boxes.get_or_insert_with(|| {
                     hud.fonts.design = draw::Design::Cluster;
-                    sample::boxes(&hud.fonts, hologram, hud.accent, 1.25)
+                    {
+                        let look = draw::live::Look { fonts: hud.fonts.clone(), accent: hud.accent, finish: hologram, scale: 1.0 };
+                        let set = Set::default();
+                        let (w, h, _) = set.points();
+                        sc_edge::headset::stage::Boxes { rim: Some(draw::visor::rim(&look, set.lines, (w, h)).into()), ..sample::boxes(&hud.fonts, hologram, hud.accent, 1.25) }
+                    }
                 });
-                if let Some(p) = visor::compose(b, &Set { on: true, ..Set::default() }, power, 0.2) {
+                if let Some(p) = visor::compose(b, &Set { on: true, ..Set::default() }, power, 0.2, None, 1.0) {
                     let p = sized(&p, W);
                     lay(&mut rgb, &p, (W as i32 / 2, H as i32 / 2 + p.h as i32 / 2), 1.0);
                 }

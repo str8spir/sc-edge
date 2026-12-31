@@ -1,4 +1,5 @@
 //! The helmet's visor as pictures: visor <folder> [design] [finish] [CLASS_Ship] [0.15,0.8,3.0,off0.3]
+//! With "lines" every design of the rim, with "edit" what is seen while it is set up with the pad.
 use sc_edge::draw::{self, change, Picture};
 use sc_edge::headset::{sample, visor::{self, Power, Set}};
 
@@ -19,9 +20,44 @@ fn main() {
     let folder = std::path::PathBuf::from(&args[0]);
     std::fs::create_dir_all(&folder).unwrap();
     let began = std::time::Instant::now();
-    let b = sample::boxes(&fonts, finish, fonts.maker.map_or([64, 224, 208], |m| m.colour()), 1.25);
+    let accent = fonts.maker.map_or([64, 224, 208], |m| m.colour());
+    let mut b = sample::boxes(&fonts, finish, accent, 1.25);
+    let look = draw::live::Look { fonts: fonts.clone(), accent, finish, scale: 1.0 };
     eprintln!("sample {:?}", began.elapsed());
-    let set = Set { on: true, ..Set::default() };
+    // "at70x40": another width and height.
+    let (wide, tall) = args.iter().find_map(|a| a.strip_prefix("at")?.split_once('x')).map_or((95.0, 54.0), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
+    let set = Set { on: true, wide, tall, ..Set::default() };
+    let (w, h, _) = set.points();
+    let mut there = Power::default();
+    there.step(true, 0.0);
+    there.step(true, 9.0);
+    if args.iter().any(|a| a == "lines") {
+        for (name, lines) in draw::visor::LINES {
+            let began = std::time::Instant::now();
+            b.rim = Some(draw::visor::rim(&look, lines, (w, h)).into());
+            eprintln!("{name} {:?}", began.elapsed());
+            save(&visor::compose(&b, &set, there, 0.05, None, 1.0).unwrap(), &folder.join(format!("lines-{name}.png")));
+        }
+        return;
+    }
+    b.rim = Some(draw::visor::rim(&look, set.lines, (w, h)).into());
+    if args.iter().any(|a| a == "edit") {
+        use sc_edge::headset::edit::Edit;
+        let mut e = Edit::new(set);
+        let pad = |names: &[&str], sticks| sc_edge::pad::Input { buttons: names.iter().fold(0, |a, n| a | sc_edge::buttons::bit(n)), sticks, ..Default::default() };
+        for n in 0..sc_edge::headset::edit::ALL {
+            // Everything moved a little.
+            (0..40).for_each(|_| { e.step(0.01, &pad(&[], [200, 90, 128, 100])); });
+            let (title, which, how, keys) = e.words();
+            let words = draw::visor::words(&look, title, &which, &how, &keys).into();
+            let began = std::time::Instant::now();
+            let p = visor::compose(&b, &e.now, there, 0.05, Some(&visor::Moving { spot: e.spot(), words, accent }), 1.0).unwrap();
+            eprintln!("{n} {:?} {}x{}", began.elapsed(), p.w, p.h);
+            save(&p, &folder.join(format!("edit-{n:02}.png")));
+            e.step(0.01, &pad(&["right"], [128; 4]));
+        }
+        return;
+    }
     for when in args.last().filter(|a| a.contains(',')).map_or("0.35,0.8,3.0,off0.3", String::as_str).split(',') {
         let (on, t) = when.strip_prefix("off").map_or((true, when), |t| (false, t));
         let t: f32 = t.parse().unwrap();
@@ -33,7 +69,7 @@ fn main() {
         }
         power.step(on, t);
         let began = std::time::Instant::now();
-        let p = visor::compose(&b, &set, power, 0.2);
+        let p = visor::compose(&b, &set, power, 0.2, None, 1.0);
         eprintln!("{when} {:?}", began.elapsed());
         if let Some(p) = p {
             save(&p, &folder.join(format!("visor-{when}.png")));

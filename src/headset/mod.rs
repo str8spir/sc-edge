@@ -4,6 +4,7 @@
 //! reaches games on other OpenXR runtimes, Pimax's own among them.
 //! Neither puts anything of ours into the game.
 
+pub mod edit;
 pub mod from_settings;
 pub mod knee;
 pub mod sample;
@@ -47,15 +48,17 @@ impl Options {
         self.distance = keep(self.distance, 0.4, 4.0, d.distance);
         self.below = keep(self.below, -1.0, 1.5, d.below);
         self.width = keep(self.width, 0.2, 3.0, d.width);
-        let v = visor::Set::default();
-        self.visor.wide = keep(self.visor.wide, 50.0, 140.0, v.wide);
-        self.visor.curve = keep(self.visor.curve, 0.0, 1.0, v.curve);
-        self.visor.up = keep(self.visor.up, -20.0, 20.0, v.up);
+        self.visor = self.visor.sane();
         if self.port < 1024 {
             self.port = d.port;
         }
         self
     }
+}
+
+/// What the page says while SteamVR has the HUD.
+pub fn steam_shows() -> &'static str {
+    "showing in SteamVR"
 }
 
 #[derive(Default)]
@@ -65,6 +68,8 @@ pub struct Shared {
     /// For the settings page.
     pub steamvr_state: String,
     pub kneeboard_state: String,
+    /// When OpenKneeboard last asked for a picture.
+    pub kneeboard_at: Option<Instant>,
 }
 
 /// Cheap to clone; every part works on the same one.
@@ -99,6 +104,35 @@ impl Headset {
         s.options = options.sane();
         let set = s.options.visor;
         s.stage.setup(set);
+    }
+
+    /// Whether something shows it right now.
+    pub fn seen(&self) -> bool {
+        let s = self.lock();
+        s.options.steamvr && s.steamvr_state == steam_shows() || s.options.kneeboard && s.kneeboard_at.is_some_and(|t| t.elapsed() < Duration::from_secs(20))
+    }
+
+    /// While you set the visor up: how it is now, and what is being moved.
+    pub fn edit(&self, new: Option<(visor::Set, visor::Moving)>) {
+        self.lock().stage.edit(new);
+    }
+
+    pub fn fill(&self, boxes: stage::Boxes) {
+        self.lock().stage.fill(boxes);
+    }
+
+    /// The size the visor's parts are drawn for.
+    pub fn drawn(&self, size: f32) {
+        self.lock().stage.drawn(size);
+    }
+
+    pub fn drawn_size(&self) -> f32 {
+        self.lock().stage.drawn_size()
+    }
+
+    /// The visor's settings as they show now, half set up or not.
+    pub fn visor(&self) -> visor::Set {
+        self.lock().stage.now()
     }
 
     /// Whether anything would show the HUD: with both ways off nothing needs drawing for it.

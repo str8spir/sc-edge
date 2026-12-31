@@ -535,7 +535,7 @@ fn a_spoken_command_uses_it_only_where_the_row_is_for() {
 
 #[test]
 fn the_setup_menu_shows_what_only_the_game_can_do_while_it_can() {
-    let menu = menu::Menu { kind: menu::Kind::Ship, at: 0 };
+    let menu = menu::Menu { kind: menu::Kind::Ship, at: 0, vr: false };
     let bare = menu.rows(&Default::default());
     assert!(bare.iter().all(|r| r.act != "none") && !bare.is_empty());
     let more = menu.rows(&["v_weapon_pip_toggle_lead_lag".to_owned()].into());

@@ -24,7 +24,7 @@ export default async function (root, app) {
     const line = (name, now, was, undo) => el("div", { className: "row changed" }, el("div", { className: "name" }, el("b", {}, name), was !== undefined && was !== null && el("small", {}, `Was: ${was}`)), el("div", { className: "field" }, now),
       el("div", { className: "acts" }, el("button", { className: "reset", onclick: () => undo().then(draw).then(disk) }, "Reset")));
     const settings = pages.map((p) => {
-      const unit = (c, v) => (c.type === "choice" ? app.said(v) : `${said(v)}${c.unit ? (c.unit === "%" ? "%" : ` ${c.unit}`) : ""}`);
+      const unit = (c, v) => (c.type === "choice" ? app.said(v) : `${said(v)}${c.unit ? ("%°".includes(c.unit) ? c.unit : ` ${c.unit}`) : ""}`);
       const own = p.section.flatMap((s) => s.control).filter((c) => values[`${p.id}.${c.key}`]?.changed).map((c) => { const v = values[`${p.id}.${c.key}`]; return line(c.label, unit(c, v.value), unit(c, v.default ?? ""), () => app.reset(`${p.id}.${c.key}`)); });
       const rows = p.table.flatMap((t) => Object.entries(saved[p.id]?.[t.key] ?? {}).flatMap(([r, cells]) => Object.entries(cells).map(([k, v]) => {
         const c = t.control.find((x) => x.key === k);

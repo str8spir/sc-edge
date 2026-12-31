@@ -6,6 +6,8 @@ use crate::draw::{live::Look, visor, Shown};
 use crate::headset::Headset;
 use crate::settings::Settings;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::Arc;
 
 /// How things look now.
 #[derive(Clone)]
@@ -17,6 +19,9 @@ pub struct Around {
     pub hidden: bool,
     pub editing: bool,
 }
+
+/// The colour of the visor's lines, their design, and its shape.
+type Lined = ([u8; 3], visor::Lines, (usize, usize));
 
 pub struct Deck {
     extra: Extra,
@@ -31,6 +36,10 @@ pub struct Deck {
     file: PathBuf,
     kept: usize,
     heading: (Option<i32>, f64),
+    /// The visor's lines as last drawn, those asked for and since when, and the number of the newest.
+    rim: Option<Lined>,
+    rim_asked: (Option<Lined>, f64),
+    rim_number: Arc<AtomicU64>,
     wipe: Wipe,
     shots: (bool, u32),
 }
@@ -70,7 +79,7 @@ impl Deck {
         follow.cards.learned.extend(learned(&std::fs::read_to_string(&file).unwrap_or_default()));
         let kept = follow.cards.learned.len();
         let how = How { look: around.look.clone(), headset: around.headset, screen: around.screen };
-        Deck { extra: Extra::start(how, headset, open), follow, wishes: Wishes::default(), read: u64::MAX, told: Scene::default(), dressed: None, show: None, file, kept, heading: (None, 0.0), wipe: Wipe::default(), shots: (false, 0) }
+        Deck { extra: Extra::start(how, headset, open), follow, wishes: Wishes::default(), read: u64::MAX, told: Scene::default(), dressed: None, show: None, file, kept, heading: (None, 0.0), rim: None, rim_asked: (None, 0.0), rim_number: Arc::default(), wipe: Wipe::default(), shots: (false, 0) }
     }
 
     /// Puts away what stands there until you do something.
@@ -145,13 +154,29 @@ impl Deck {
         }
         let key = (around.look.accent, around.look.scale.to_bits(), format!("{:?} {:?} {:?} {:?}", around.look.fonts.maker.map(|m| m.colour()), around.look.finish, around.headset.map(f32::to_bits), around.screen));
         if self.dressed.as_ref() != Some(&key) {
-            let colour = self.dressed.as_ref().is_none_or(|d| d.0 != key.0);
             self.dressed = Some(key);
             self.extra.how(How { look: around.look.clone(), headset: around.headset, screen: around.screen });
-            if colour && around.headset.is_some() {
-                let (headset, look) = (headset.clone(), around.look.clone());
-                std::thread::spawn(move || headset.rim(visor::rim(&look)));
-            }
+        }
+        // The visor's lines go by its colour and shape. While that is being changed they wait until it holds still.
+        let set = headset.visor();
+        let (w, h, _) = set.points();
+        let rim = (around.look.accent, set.lines, (w, h));
+        if self.rim_asked.0 != Some(rim) {
+            self.rim_asked = (Some(rim), t);
+        }
+        let still = t - self.rim_asked.1 >= 0.2 || self.rim.is_none_or(|r| r.2 == rim.2);
+        if self.rim != Some(rim) && still && around.headset.is_some() {
+            self.rim = Some(rim);
+            let (headset, look) = (headset.clone(), around.look.clone());
+            let newest = self.rim_number.clone();
+            let mine = newest.fetch_add(1, Relaxed) + 1;
+            std::thread::spawn(move || {
+                let lines = visor::rim(&look, rim.1, rim.2);
+                // Others may have been asked for since.
+                if newest.load(Relaxed) == mine {
+                    headset.rim(lines);
+                }
+            });
         }
         if scene != self.told {
             self.told.clone_from(&scene);

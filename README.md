@@ -15,9 +15,9 @@
 
 **[Watch the full video (about 3 minutes, no sound)](docs/video/sc-edge-montage.mp4)** (made before 0.27.3)
 
-**New in 0.30.2, not yet tried on real hardware:** one single program with a Start and a Logs page, start with Windows, a clip recorder, an AI helper and a new way of reading the controller. Since 0.27.3 also: nine HUD designs, a HUD you can take apart, red alert, check lists and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
+**New in 0.31.0, not yet tried on real hardware:** one single program with a Start and a Logs page, start with Windows, a clip recorder, an AI helper and a new way of reading the controller. Since 0.27.3 also: nine HUD designs, a HUD you can take apart, red alert, check lists and a co-pilot voice. See [CHANGELOG.md](CHANGELOG.md).
 
-[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0302) · [Build](#build)
+[The story](#the-story) · [Screenshots](#screenshots) · [Features](#features) · [What it is built on](#what-it-is-built-on) · [Help wanted](#where-help-is-wanted) · [How to use it](#how-to-use-it-version-0310) · [Build](#build)
 
 ## The story
 
@@ -66,6 +66,14 @@ These four are **mock-ups**: the app's own popups and keyboard drawn over game s
 | ![Mock-up of the keyboard over the inventory](docs/img/mockup-inventory-keyboard.jpg) | ![Mock-up of the keyboard over the star map](docs/img/mockup-starmap-keyboard.jpg) |
 
 ![The list of voice commands](docs/img/voice-commands.png)
+
+### Helmet visor for VR
+
+Drawn by the app itself, not yet proven in a headset.
+
+![Setting up the visor with the controller](docs/img/visor-setup.png)
+
+![Line designs for the visor](docs/img/visor-lines.png)
 
 ### Settings window
 
@@ -135,7 +143,7 @@ One person plays with it on one PC. **(new)** marks what has not been tried in t
 
 ### Extras (all new, each a switch that is off until you turn it on)
 
-- **Helmet visor for VR:** a HUD that wraps around you like the inside of a helmet, with the middle left free.
+- **Helmet visor for VR:** a HUD that wraps around you like the inside of a helmet, with the middle left free. Set it up in the headset with the controller, with a place and size for each part, and pick from several line designs.
 - **Cards at the side:** who destroyed your ship, where your gear lies, what helps with an injury, a hauling run sheet, what to switch off to be seen from less far, and more.
 - **Instruments:** quantum jump arcs, a ship hologram, where a hit came from, warning lamps, your heartbeat, frost on the visor and a bobblehead.
 - A HUD that turns over in a fight and cracks where the ship is broken; three more finishes (worn, comic, ink); saved looks you can share.
@@ -273,7 +281,7 @@ The voice files are downloaded when you press their button in the settings: Vosk
 Cross-building from Linux: add `--target x86_64-pc-windows-gnu` (needs `mingw-w64`).
 `cargo run --example preview <existing folder>` draws the HUD pictures without the game.
 
-## How to use it (version 0.30.2)
+## How to use it (version 0.31.0)
 
 ### Before the first start
 

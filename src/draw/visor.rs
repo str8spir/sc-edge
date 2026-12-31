@@ -2,9 +2,42 @@
 
 use super::live::Look;
 use super::*;
-use crate::headset::visor::{H, W};
 
-/// Drawn once for each look: the visor's edge above and below, the line that switches it on, and its word.
+/// The designs of the lines, with their names in the settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Lines {
+    Shell,
+    Arcs,
+    Brackets,
+    Hexes,
+    Circuit,
+    Ticks,
+    Wings,
+    Hairline,
+}
+
+pub const LINES: [(&str, Lines); 8] = [
+    ("shell", Lines::Shell),
+    ("arcs", Lines::Arcs),
+    ("brackets", Lines::Brackets),
+    ("hexes", Lines::Hexes),
+    ("circuit", Lines::Circuit),
+    ("ticks", Lines::Ticks),
+    ("wings", Lines::Wings),
+    ("hairline", Lines::Hairline),
+];
+
+impl Lines {
+    pub fn named(name: &str) -> Lines {
+        LINES.iter().find(|l| l.0 == name).map_or(Lines::Shell, |l| l.1)
+    }
+
+    pub fn name(self) -> &'static str {
+        LINES.iter().find(|l| l.1 == self).map_or("shell", |l| l.0)
+    }
+}
+
+/// Drawn once for each look and shape: the visor's edge above and below, the line that switches it on, and its word.
 #[derive(Clone, PartialEq)]
 pub struct Rim {
     pub top: Picture,
@@ -59,44 +92,217 @@ fn curve(from: (f32, f32), over: (f32, f32), to: (f32, f32)) -> Vec<(f32, f32)> 
     }).collect()
 }
 
-pub fn rim(look: &Look) -> Rim {
+/// The right half of a design, on a sheet whose units are the picture's points. `x` counts from the middle to the side
+/// and `y` from the top to the bottom, both from 0 to 1.
+struct Sheet<'a> {
+    cv: &'a mut Canvas,
+    half: f32,
+    high: f32,
+    /// Where the sheet starts, from the top.
+    from: f32,
+    c: [u8; 3],
+}
+
+impl Sheet<'_> {
+    fn at(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        (x * self.half, y * self.high - self.from)
+    }
+
+    fn run(&mut self, points: &[(f32, f32)], thick: f32, a: f32) {
+        let points: Vec<_> = points.iter().map(|p| self.at(*p)).collect();
+        run(self.cv, &points, thick, self.c, a);
+    }
+
+    /// Straight, and so many points long from there.
+    fn stroke(&mut self, at: (f32, f32), by: (f32, f32), thick: f32, a: f32) {
+        let (x, y) = self.at(at);
+        run(self.cv, &[(x, y), (x + by.0, y + by.1)], thick, self.c, a);
+    }
+
+    fn dot(&mut self, at: (f32, f32), r: f32, a: f32) {
+        let (x, y) = self.at(at);
+        self.cv.shape(x - r - 2.0, y - r - 2.0, x + r + 2.0, y + r + 2.0, self.c, (a * 255.0) as u8, move |px, py| (px - x).hypot(py - y) - r);
+    }
+
+    fn ring(&mut self, at: (f32, f32), r: f32, thick: f32, a: f32) {
+        let (x, y) = self.at(at);
+        let o = r + thick + 1.0;
+        self.cv.shape(x - o, y - o, x + o, y + o, self.c, (a * 255.0) as u8, move |px, py| ((px - x).hypot(py - y) - r).abs() - thick / 2.0);
+    }
+}
+
+/// Along an oval as large as that, from one angle to another in degrees: 0 is at the side, -90 at the top.
+fn oval((rx, ry): (f32, f32), from: f32, to: f32) -> Vec<(f32, f32)> {
+    let n = ((to - from).abs() / 3.0).ceil().max(1.0) as usize;
+    (0..=n).map(|i| (from + (to - from) * i as f32 / n as f32).to_radians()).map(|a| (rx * a.cos(), 0.5 + ry * a.sin())).collect()
+}
+
+/// The visor's own outline: an oval with its corners pushed out.
+fn outline(k: f32, from: f32, to: f32) -> Vec<(f32, f32)> {
+    let n = ((to - from).abs() / 2.0).ceil().max(1.0) as usize;
+    (0..=n)
+        .map(|i| (from + (to - from) * i as f32 / n as f32).to_radians())
+        .map(|a| {
+            let out = |v: f32| v.signum() * v.abs().powf(0.55);
+            (k * out(a.cos()).max(0.0), 0.5 + 0.5 * k * out(a.sin()))
+        })
+        .collect()
+}
+
+/// The same every time, and like nothing in particular.
+fn odd(n: u32) -> f32 {
+    let n = n.wrapping_mul(0x9E37_79B1) ^ (n >> 7);
+    (n.wrapping_mul(0x85EB_CA6B) >> 8 & 0xffff) as f32 / 65535.0
+}
+
+fn half(lines: Lines, s: &mut Sheet) {
+    match lines {
+        Lines::Shell => {
+            // The brow, down to the temples; a second, thinner one inside it; and marks where the shell is held.
+            let mut brow = curve((0.0, 0.060), (0.60, 0.059), (0.89, 0.083));
+            brow.extend(curve((0.89, 0.083), (0.975, 0.206), (0.985, 0.5)));
+            // The chin: along the cheeks, then in under the mouth, with a bar of its own in the middle.
+            brow.extend(curve((0.985, 0.5), (0.975, 0.778), (0.90, 0.865)));
+            brow.extend(curve((0.90, 0.865), (0.84, 0.933), (0.66, 0.948)));
+            brow.extend([(0.50, 0.952), (0.455, 0.983), (0.16, 0.983)]);
+            s.run(&brow, 3.0, 0.75);
+            s.run(&curve((0.46, 0.073), (0.70, 0.075), (0.865, 0.092)), 1.6, 0.4);
+            s.dot((0.46, 0.073), 4.0, 0.75);
+            s.dot((0.865, 0.092), 4.0, 0.75);
+            s.run(&[(0.80, 0.919), (0.68, 0.930), (0.49, 0.935)], 1.6, 0.4);
+            s.run(&[(0.0, 0.987), (0.10, 0.987)], 4.0, 0.75);
+            for n in -6i32..=6 {
+                let x = 0.985 - 0.02 * (n as f32 / 6.0).powi(2);
+                let long = if n % 3 == 0 { 28.0 } else { 16.0 };
+                s.stroke((x - 0.003, 0.5 + n as f32 * 0.0365), (-long, 0.0), 2.0, 0.7);
+            }
+        }
+        Lines::Arcs => {
+            s.run(&oval((0.985, 0.62), -44.0, 44.0), 3.0, 0.8);
+            for (r, from, to, thick, a) in [(0.955, -36.0, -8.0, 7.0, 0.35), (0.955, 8.0, 36.0, 7.0, 0.35), (0.925, -30.0, 30.0, 1.4, 0.45), (0.955, -4.0, 4.0, 7.0, 0.8)] {
+                s.run(&oval((r, 0.60), from, to), thick, a);
+            }
+            for n in -14i32..=14 {
+                let a = (n as f32 * 2.0).to_radians();
+                let at = (0.905 * a.cos(), 0.5 + 0.59 * a.sin());
+                let long = if n % 7 == 0 { 20.0 } else if n % 2 == 0 { 11.0 } else { 6.0 };
+                s.stroke(at, (-long * a.cos(), -long * 0.6 * a.sin()), 1.8, 0.65);
+            }
+            // The brow and the chin: a shallow arc each, with a stop at its end.
+            for (y, by) in [(0.030, 0.028), (0.970, -0.028)] {
+                s.run(&curve((0.0, y), (0.36, y), (0.62, y + by)), 3.0, 0.75);
+                s.run(&curve((0.10, y + by * 0.55), (0.34, y + by * 0.6), (0.50, y + by * 1.1)), 1.4, 0.4);
+                s.ring((0.645, y + by * 1.15), 6.0, 2.0, 0.8);
+            }
+        }
+        Lines::Brackets => {
+            for (y, down) in [(0.045, 1.0), (0.955, -1.0)] {
+                let into = 0.14 * down;
+                s.run(&[(0.74, y), (0.955, y), (0.985, y + 0.045 * down), (0.985, y + into)], 3.6, 0.85);
+                s.run(&[(0.80, y + 0.020 * down), (0.940, y + 0.020 * down), (0.966, y + 0.058 * down), (0.966, y + into * 0.8)], 1.4, 0.4);
+                // Up there the compass stands.
+                if down < 0.0 {
+                    s.run(&[(0.0, y), (0.06, y)], 3.6, 0.8);
+                    for n in 0..5 {
+                        s.stroke((0.10 + n as f32 * 0.022, y), (0.0, 9.0 * down), 2.0, 0.6 - n as f32 * 0.1);
+                    }
+                }
+            }
+            s.run(&[(0.985, 0.455), (0.985, 0.545)], 3.6, 0.8);
+            s.run(&[(0.985, 0.5), (0.955, 0.5)], 1.8, 0.6);
+        }
+        Lines::Hexes => {
+            // Cells of a honeycomb, thinning out from the edge.
+            let r = s.half * 0.034;
+            let (across, down) = (r * 3f32.sqrt(), r * 1.5);
+            for row in 0..(s.high / down) as i32 + 1 {
+                for col in 0..(s.half / across) as i32 + 2 {
+                    let cx = col as f32 * across + if row % 2 == 0 { 0.0 } else { across / 2.0 };
+                    let cy = row as f32 * down;
+                    let (u, v) = (cx / s.half, (cy / s.high - 0.5).abs() * 2.0);
+                    // How near the rim: 1 on it.
+                    let near = (u.powi(4) + v.powi(4)).powf(0.25);
+                    let chance = ((near - 0.86) / 0.14).clamp(0.0, 1.0);
+                    let dice = odd((row * 131 + col * 17 + 7) as u32);
+                    // Up in the middle the compass stands.
+                    if chance <= 0.0 || (u < 0.44 && cy < s.high / 2.0) || dice > chance * 1.1 {
+                        continue;
+                    }
+                    let points: Vec<_> = (0..=6).map(|n| (n as f32 * 60.0 + 30.0).to_radians()).map(|a| ((cx + r * 0.9 * a.cos()) / s.half, (cy + r * 0.9 * a.sin()) / s.high)).collect();
+                    s.run(&points, 1.8, 0.2 + 0.55 * chance * (0.5 + dice / 2.0));
+                    if dice < 0.12 {
+                        let (x, y) = s.at((cx / s.half, cy / s.high));
+                        s.cv.shape(x - r, y - r, x + r, y + r, s.c, 46, move |px, py| (px - x).abs().max((px - x).abs() * 0.5 + (py - y).abs() * 0.866) - r * 0.72);
+                    }
+                }
+            }
+        }
+        Lines::Circuit => {
+            for (y, down) in [(0.0, 1.0f32), (1.0, -1.0)] {
+                let at = |v: f32| y + v * down;
+                // Up in the middle the compass stands.
+                if down < 0.0 {
+                    s.run(&[(0.0, at(0.030)), (0.42, at(0.030))], 3.0, 0.75);
+                    s.run(&[(0.14, at(0.030)), (0.17, at(0.054)), (0.36, at(0.054))], 1.6, 0.5);
+                    s.ring((0.36, at(0.054)), 6.0, 2.0, 0.8);
+                    s.dot((0.0, at(0.030)), 6.0, 0.8);
+                } else {
+                    s.dot((0.42, at(0.030)), 5.0, 0.8);
+                }
+                s.run(&[(0.42, at(0.030)), (0.46, at(0.062)), (0.80, at(0.062)), (0.93, at(0.165)), (0.93, at(0.33)), (0.985, at(0.375)), (0.985, at(0.5))], 3.0, 0.75);
+                s.run(&[(0.56, at(0.062)), (0.59, at(0.040)), (0.86, at(0.040)), (0.965, at(0.125)), (0.965, at(0.25))], 1.6, 0.5);
+                s.run(&[(0.70, at(0.062)), (0.73, at(0.086)), (0.79, at(0.086))], 1.6, 0.5);
+                s.run(&[(0.93, at(0.25)), (0.90, at(0.274)), (0.90, at(0.34))], 1.6, 0.5);
+                for (x, y) in [(0.79, 0.086), (0.965, 0.25), (0.90, 0.34)] {
+                    s.ring((x, at(y)), 6.0, 2.0, 0.8);
+                }
+            }
+            s.dot((0.985, 0.5), 6.0, 0.9);
+        }
+        Lines::Ticks => {
+            // A scale all the way round, longer at every fifth.
+            for n in -45i32..=45 {
+                let one = outline(0.985, n as f32 * 2.0, n as f32 * 2.0 + 0.1)[0];
+                let (dx, dy) = (-one.0 * s.half, (0.5 - one.1) * s.high);
+                let far = dx.hypot(dy).max(1.0);
+                let (long, thick, a) = if n % 5 == 0 { (26.0, 3.0, 0.85) } else { (12.0, 1.8, 0.5) };
+                s.stroke(one, (dx / far * long, dy / far * long), thick, a);
+            }
+            s.run(&outline(0.94, -20.0, 20.0), 1.4, 0.4);
+        }
+        Lines::Wings => {
+            // Feathers from the temples, one over the other.
+            for n in 0..5 {
+                let k = n as f32;
+                let a = 0.85 - 0.13 * k;
+                for (y, down) in [(0.5, -1.0f32), (0.5, 1.0)] {
+                    let end = (0.985 - 0.022 * k, y + down * (0.46 - 0.055 * k));
+                    let start = (0.990 - 0.012 * k, y + down * (0.035 + 0.035 * k));
+                    s.run(&curve(start, (0.992 - 0.010 * k, end.1 - down * 0.10), (end.0 - 0.11 + 0.012 * k, end.1)), 3.2 - 0.35 * k, a);
+                }
+            }
+            s.run(&[(0.0, 0.947), (0.10, 0.965), (0.40, 0.965)], 2.6, 0.7);
+            s.run(&[(0.44, 0.035), (0.70, 0.035), (0.74, 0.052)], 2.6, 0.7);
+        }
+        Lines::Hairline => {
+            for (from, to) in [(-86.0, -48.0), (-40.0, -6.0), (6.0, 40.0), (48.0, 86.0)] {
+                s.run(&outline(0.985, from, to), 1.6, 0.8);
+            }
+            s.dot((0.985, 0.5), 3.5, 0.9);
+        }
+    }
+}
+
+/// `size` is the visor's picture, both even.
+pub fn rim(look: &Look, lines: Lines, (wide, high): (usize, usize)) -> Rim {
     let c = look.accent;
-    let half = W as f32 / 2.0;
-    let high = H as f32 / 2.0;
-    // The brow, down to the temples; a second, thinner one inside it; and marks where the shell is held.
-    let top = both(W, H / 2, |cv| {
-        let mut brow = curve((0.0, 76.0), (half * 0.60, 74.0), (half * 0.89, 104.0));
-        brow.extend(curve((half * 0.89, 104.0), (half * 0.975, 260.0), (half * 0.985, high)));
-        run(cv, &brow, 3.0, c, 0.75);
-        run(cv, &curve((half * 0.46, 92.0), (half * 0.70, 95.0), (half * 0.865, 116.0)), 1.6, c, 0.4);
-        for (x, y) in [(half * 0.46, 92.0), (half * 0.865, 116.0)] {
-            cv.shape(x - 6.0, y - 6.0, x + 6.0, y + 6.0, c, 190, move |px, py| (px - x).hypot(py - y) - 4.0);
-        }
-        for n in 0..7 {
-            let y = high - n as f32 * 46.0;
-            let x = half * (0.985 - 0.02 * (n as f32 / 6.0).powi(2));
-            cv.line((x - if n % 3 == 0 { 30.0 } else { 18.0 }, y), (x - 4.0, y), 2.0, c.map(|v| v / 4 * 3));
-        }
-    });
-    // The chin: along the cheeks, then in under the mouth, with a bar of its own in the middle.
-    let bottom = both(W, H / 2, |cv| {
-        let y = |v: f32| v - high;
-        let mut cheek = curve((half * 0.985, 0.0), (half * 0.975, y(980.0)), (half * 0.90, y(1090.0)));
-        cheek.extend(curve((half * 0.90, y(1090.0)), (half * 0.84, y(1176.0)), (half * 0.66, y(1194.0))));
-        cheek.extend([(half * 0.50, y(1200.0)), (half * 0.455, y(1238.0)), (half * 0.16, y(1238.0))]);
-        run(cv, &cheek, 3.0, c, 0.75);
-        run(cv, &[(half * 0.80, y(1158.0)), (half * 0.68, y(1172.0)), (half * 0.49, y(1178.0))], 1.6, c, 0.4);
-        run(cv, &[(0.0, y(1244.0)), (half * 0.10, y(1244.0))], 4.0, c, 0.75);
-        for n in 1..7 {
-            let at = n as f32 * 46.0;
-            let x = half * (0.985 - 0.02 * (n as f32 / 6.0).powi(2));
-            cv.line((x - if n % 3 == 0 { 30.0 } else { 18.0 }, at), (x - 4.0, at), 2.0, c.map(|v| v / 4 * 3));
-        }
-    });
+    let part = |from: f32| both(wide, high / 2, |cv| half(lines, &mut Sheet { cv, half: wide as f32 / 2.0, high: high as f32, from, c }));
+    let (top, bottom) = (part(0.0), part(high as f32 / 2.0));
     let sweep = {
-        let mut p = Picture { w: W * 9 / 10, h: 46, rgba: vec![0; W * 9 / 10 * 46 * 4] };
+        let w = wide * 9 / 10;
+        let mut p = Picture { w, h: 46, rgba: vec![0; w * 46 * 4] };
         for (n, px) in p.rgba.chunks_exact_mut(4).enumerate() {
-            let (x, y) = ((n % (W * 9 / 10)) as f32 / (W as f32 * 0.9), (n / (W * 9 / 10)) as f32);
+            let (x, y) = ((n % w) as f32 / w as f32, (n / w) as f32);
             let side = (1.0 - (2.0 * x - 1.0).abs().powi(4)).max(0.0);
             // A bright line with a tail above it.
             let a = if y > 42.0 { 1.0 } else { (y / 42.0).powi(3) * 0.45 };
@@ -145,6 +351,57 @@ pub fn heading(look: &Look, at: f32) -> Picture {
             let size = if whole % 90 == 0 { 24.0 } else { 18.0 };
             cv.text(f, x - width(f, &name, size) / 2.0, h - 18.0, &name, size, dim(if whole % 90 == 0 { WHITE } else { SOFT }));
         }
+    }
+    cv.pic
+}
+
+/// Corners around the part that is being moved.
+pub fn frame(w: usize, h: usize, c: [u8; 3]) -> Picture {
+    let mut cv = Canvas::new(w.max(8), h.max(8), 1.0);
+    let (w, h) = (cv.pic.w as f32, cv.pic.h as f32);
+    cv.round([1.0, 1.0, w - 2.0, h - 2.0], 6.0, 6.0, c, 26, None);
+    cv.round([1.0, 1.0, w - 2.0, h - 2.0], 6.0, 6.0, c, 120, Some(1.4));
+    let long = (w.min(h) * 0.3).clamp(8.0, 34.0);
+    for (x, sx) in [(2.5, 1.0), (w - 2.5, -1.0)] {
+        for (y, sy) in [(2.5, 1.0), (h - 2.5, -1.0)] {
+            cv.line((x, y), (x + sx * long, y), 4.0, WHITE);
+            cv.line((x, y), (x, y + sy * long), 4.0, WHITE);
+        }
+    }
+    cv.pic
+}
+
+/// A button by its bits, or a stick by its name.
+pub enum With {
+    Button(u32),
+    Stick(&'static str),
+}
+
+/// The box in the middle of the view while you move things: what is chosen, how it stands, and what does what.
+pub fn words(look: &Look, title: &str, which: &str, how: &str, keys: &[(With, &str)]) -> Picture {
+    let f = &look.fonts;
+    let (w, row) = (700.0f32, 44.0f32);
+    let h = 122.0 + row * keys.len().div_ceil(2) as f32;
+    let mut cv = Canvas::new(w as usize, h as usize, 1.0);
+    cv.round([0.0, 0.0, w, h], 20.0, 20.0, [DEEP[0], DEEP[1], DEEP[2]], 232, None);
+    cv.round([1.0, 1.0, w - 2.0, h - 2.0], 20.0, 20.0, look.accent, 150, Some(1.6));
+    cv.text(&f.bold, 28.0, 46.0, title, 32.0, WHITE);
+    cv.text(&f.text, w - 28.0 - width(&f.text, which, 20.0), 44.0, which, 20.0, SOFT);
+    cv.text(&f.word, 28.0, 82.0, how, 24.0, look.accent);
+    cv.round([28.0, 98.0, w - 56.0, 1.4], 0.0, 0.0, look.accent, 90, None);
+    for (n, (with, what)) in keys.iter().enumerate() {
+        let (x, mid) = (28.0 + (w / 2.0 - 14.0) * (n % 2) as f32, 124.0 + row * (n / 2) as f32);
+        let end = match with {
+            With::Button(b) => marks(&mut cv, f, x, mid, *b, true),
+            With::Stick(name) => {
+                let wide = width(&f.bold, name, 17.0) + 20.0;
+                cv.round([x, mid - 14.0, wide, 28.0], 14.0, 14.0, WHITE, 36, None);
+                cv.round([x, mid - 14.0, wide, 28.0], 14.0, 14.0, WHITE, 160, Some(1.4));
+                cv.text(&f.bold, x + 10.0, mid + 6.0, name, 17.0, WHITE);
+                x + wide
+            }
+        };
+        cv.text(&f.text, end + 10.0, mid + 7.0, what, 20.0, WHITE);
     }
     cv.pic
 }

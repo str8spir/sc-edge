@@ -1,7 +1,7 @@
 //! The boxes the headset shows, put together into one picture: the newest talk on top, then alerts, then what the
 //! craft is doing, then the keyboard, then the strip at the bottom.
 
-use super::visor::{self, Power, Set};
+use super::visor::{self, Moving, Power, Set};
 use crate::draw::{live::together, visor::Rim, Picture};
 use crate::extras::stage::{self as extra, BOXES};
 use std::sync::Arc;
@@ -30,6 +30,19 @@ pub struct Boxes {
     pub heading: One,
 }
 
+impl Boxes {
+    /// Takes from the other what it has nothing of itself.
+    fn filled(&mut self, by: &Boxes) {
+        let mine = self.parts.iter_mut().chain(&mut self.live).chain(&mut self.extras).chain([&mut self.talk, &mut self.heading]);
+        let theirs = by.parts.iter().chain(&by.live).chain(&by.extras).chain([&by.talk, &by.heading]);
+        for (to, from) in mine.zip(theirs) {
+            if to.is_none() {
+                to.clone_from(from);
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Stage {
     strip: Option<Picture>,
@@ -50,6 +63,11 @@ pub struct Stage {
     at: Option<Instant>,
     /// A visor to look at without the game, and until when.
     sample: Option<(Boxes, Instant)>,
+    /// While you set it up: how it is now, and what is being moved. `filled` stands in for what has nothing to show.
+    edit: Option<(Set, Moving)>,
+    filled: Boxes,
+    /// The size its parts are drawn for, beside the headset's own; 0 while nobody said.
+    drawn: f32,
 }
 
 /// What is to be seen now.
@@ -66,14 +84,22 @@ pub struct Frame {
 /// What to make the next picture of. The visor is put together after the lock is let go: it takes a while.
 pub enum Next {
     Plain(Frame),
-    Visor(Box<Boxes>, Set, Power),
+    Visor(Box<Look>),
+}
+
+pub struct Look {
+    boxes: Boxes,
+    set: Set,
+    power: Power,
+    moving: Option<Moving>,
+    drawn: f32,
 }
 
 impl Next {
     pub fn frame(self, bend: impl Fn(&Set) -> f32) -> Frame {
         match self {
             Next::Plain(f) => f,
-            Next::Visor(b, set, power) => Frame { picture: visor::compose(&b, &set, power, bend(&set)), full: visor::W as f32, base: 0, visor: true },
+            Next::Visor(l) => Frame { picture: visor::compose(&l.boxes, &l.set, l.power, bend(&l.set), l.moving.as_ref(), l.drawn), full: l.set.points().0 as f32, base: 0, visor: true },
         }
     }
 }
@@ -147,6 +173,40 @@ impl Stage {
         }
     }
 
+    /// The visor as it is being set up, or `None` once that is over.
+    pub fn edit(&mut self, new: Option<(Set, Moving)>) {
+        if new.is_none() {
+            self.filled = Boxes::default();
+        }
+        let key = |e: &Option<(Set, Moving)>| e.as_ref().map(|(set, m)| (*set, m.spot, Arc::as_ptr(&m.words)));
+        if key(&new) != key(&self.edit) {
+            self.version += 1;
+        }
+        self.edit = new;
+    }
+
+    /// Examples for the parts that have nothing to show while you set it up.
+    pub fn fill(&mut self, boxes: Boxes) {
+        self.filled = boxes;
+        self.version += 1;
+    }
+
+    pub fn drawn(&mut self, size: f32) {
+        if self.drawn != size {
+            self.drawn = size;
+            self.version += 1;
+        }
+    }
+
+    pub fn drawn_size(&self) -> f32 {
+        if self.drawn > 0.0 { self.drawn } else { 1.0 }
+    }
+
+    /// The visor's settings as they show now.
+    pub fn now(&self) -> Set {
+        self.edit.as_ref().map_or(self.visor, |e| e.0)
+    }
+
     pub fn test(&mut self, picture: Picture, until: Instant) {
         self.test = Some((picture, until));
         self.version += 1;
@@ -176,7 +236,7 @@ impl Stage {
         let secs = self.at.replace(now).map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f32()).min(0.2);
         let on = match &self.sample {
             Some((_, until)) => now < *until,
-            None => self.visor.on && self.helmet,
+            None => self.edit.is_some() || self.visor.on && self.helmet,
         };
         if self.power.step(on, secs) {
             self.version += 1;
@@ -193,8 +253,11 @@ impl Stage {
         if self.power.away() {
             return None;
         }
-        let boxes = self.sample.as_ref().map_or(&self.boxes, |s| &s.0);
-        Some(Next::Visor(Box::new(boxes.clone()), Set { on: true, ..self.visor }, self.power))
+        let mut boxes = self.sample.as_ref().map_or(&self.boxes, |s| &s.0).clone();
+        if self.edit.is_some() {
+            boxes.filled(&self.filled);
+        }
+        Some(Next::Visor(Box::new(Look { boxes, set: Set { on: true, ..self.now() }, power: self.power, moving: self.edit.as_ref().map(|e| e.1.clone()), drawn: self.drawn_size() })))
     }
 
     /// The same in a picture that keeps its size: it only ever grows, so that the headset has nothing to move or
@@ -359,7 +422,7 @@ mod tests {
         s.setup(Set { on: true, rim: false, ..Set::default() });
         s.helmet(true);
         let there = pass(&mut s, 2.0);
-        assert!(of(s.frame()).visor && of(s.steady()).picture.is_some_and(|p| p.w == visor::W));
+        assert!(of(s.frame()).visor && of(s.steady()).picture.is_some_and(|p| p.w == Set::default().points().0));
         assert_eq!(pass(&mut s, 1.0), there, "still, it needs no new picture");
         s.helmet(false);
         pass(&mut s, 0.3);
@@ -372,6 +435,26 @@ mod tests {
         assert_eq!(of(s.frame()).picture.unwrap().h, 1);
         s.setup(Set { on: true, plain: true, ..Set::default() });
         assert_eq!(of(s.frame()).picture.unwrap().h, 1 + GAP + 2);
+        // Being set up it is there without a helmet, with examples for what is empty; the same once more is no change.
+        let words: Arc<Picture> = solid(10, 10, 9).into();
+        let mut wide = Set { on: true, wide: 120.0, ..Set::default() };
+        s.fill(Boxes { talk: Some(solid(40, 40, 77).into()), ..Boxes::default() });
+        for _ in 0..60 {
+            s.edit(Some((wide, Moving { spot: Some(visor::CARDS), words: words.clone(), accent: [1; 3] })));
+            now += Duration::from_millis(50);
+            s.version(now);
+        }
+        let v = s.version(now);
+        s.edit(Some((wide, Moving { spot: Some(visor::CARDS), words: words.clone(), accent: [1; 3] })));
+        assert_eq!(s.version(now), v);
+        let p = of(s.steady()).picture.unwrap();
+        assert!(p.w > Set::default().points().0 && p.rgba.chunks(4).filter(|c| c[0] == 77 && c[3] > 60).count() > 1000);
+        wide.spots[visor::TALK].across = 3.0;
+        s.edit(Some((wide, Moving { spot: Some(visor::CARDS), words, accent: [1; 3] })));
+        assert!(s.version(now) > v);
+        s.edit(None);
+        (0..60).for_each(|_| { now += Duration::from_millis(50); s.version(now); });
+        assert!(!of(s.frame()).visor);
         // To look at without the game.
         s.sample(Boxes::default(), now + Duration::from_secs(3));
         now += Duration::from_millis(50);

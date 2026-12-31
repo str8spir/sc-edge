@@ -5,29 +5,111 @@ use super::stage::Boxes;
 use crate::draw::{self, visor as looks, Picture};
 use crate::extras::stage as extra;
 
-/// The picture's size: wide enough for words on both sides at the size they have in front of you.
-pub const W: usize = 2240;
-pub const H: usize = 1260;
+/// Points of the picture to a degree of your view. A headset has some thirty to forty.
+const PER: f32 = 24.0;
+/// More points than this take too long to put together thirty times a second.
+const MOST: f32 = 3_600_000.0;
+
+/// What stands on the visor, each with a place and size of its own: its name in the settings, and what it is called.
+pub const SPOTS: [(&str, &str); 10] = [
+    ("left", "Buttons, left"),
+    ("middle", "Buttons, middle"),
+    ("right", "Buttons, right"),
+    ("craft", "Your ship"),
+    ("height", "Height and landing"),
+    ("warnings", "Warnings"),
+    ("cards", "Cards"),
+    ("talk", "Answers and instruments"),
+    ("call", "Pull up"),
+    ("compass", "Compass"),
+];
+pub const LEFT: usize = 0;
+pub const MIDDLE: usize = 1;
+pub const RIGHT: usize = 2;
+pub const CRAFT: usize = 3;
+pub const HEIGHT: usize = 4;
+pub const WARNINGS: usize = 5;
+pub const CARDS: usize = 6;
+pub const TALK: usize = 7;
+pub const CALL: usize = 8;
+pub const COMPASS: usize = 9;
+
+/// How far a part is moved from where it stands by itself, in degrees, how large it is, and whether it is there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    pub across: f32,
+    pub up: f32,
+    pub size: f32,
+    pub on: bool,
+}
+
+impl Default for Spot {
+    fn default() -> Self {
+        Spot { across: 0.0, up: 0.0, size: 1.0, on: true }
+    }
+}
 
 /// How it is set up on the page "VR".
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Set {
     pub on: bool,
-    /// How much of your view it takes from side to side, in degrees.
+    /// How much of your view it takes from side to side and from top to bottom, in degrees.
     pub wide: f32,
+    pub tall: f32,
     /// How round it is, 0 to 1: at 1 every part is as far from your eyes as the middle.
     pub curve: f32,
-    /// How far up it sits, in degrees.
+    /// How far up and to the right it sits, in degrees.
     pub up: f32,
+    pub side: f32,
+    /// How far from your eyes it is, in metres. It looks as large from there as from anywhere.
+    pub far: f32,
+    /// How large everything on it is. What comes here is drawn that large already.
+    pub size: f32,
+    /// How much of the way to the middle everything on it has come, from the sides and from above and below. The lines
+    /// stay where they are.
+    pub near: [f32; 2],
     /// The ordinary HUD stands in for it while the helmet is off.
     pub plain: bool,
-    /// The lines along the visor's rim.
+    /// The lines along the visor's rim, and which.
     pub rim: bool,
+    pub lines: looks::Lines,
+    pub spots: [Spot; SPOTS.len()],
 }
 
 impl Default for Set {
     fn default() -> Self {
-        Set { on: false, wide: 95.0, curve: 0.8, up: 0.0, plain: false, rim: true }
+        Set { on: false, wide: 95.0, tall: 54.0, curve: 0.8, up: 0.0, side: 0.0, far: 1.0, size: 1.0, near: [0.0; 2], plain: false, rim: true, lines: looks::Lines::Shell, spots: [Spot::default(); SPOTS.len()] }
+    }
+}
+
+impl Set {
+    /// The picture's size, and its points to a degree.
+    pub fn points(&self) -> (usize, usize, f32) {
+        let per = PER.min((MOST / (self.wide * self.tall)).sqrt());
+        // Whole halves for the lines, which are mirrored.
+        ((self.wide * per / 2.0) as usize * 2, (self.tall * per / 2.0) as usize * 2, per)
+    }
+
+    /// Values from a file edited by hand, and from the sticks, kept where all of it can still be seen.
+    pub fn sane(mut self) -> Self {
+        let d = Set::default();
+        let keep = |v: &mut f32, low: f32, high: f32, or: f32| *v = if v.is_finite() { v.clamp(low, high) } else { or };
+        keep(&mut self.wide, 50.0, 140.0, d.wide);
+        keep(&mut self.tall, 25.0, 100.0, d.tall);
+        keep(&mut self.curve, 0.0, 1.0, d.curve);
+        keep(&mut self.up, -25.0, 25.0, d.up);
+        keep(&mut self.side, -25.0, 25.0, d.side);
+        keep(&mut self.far, 0.3, 4.0, d.far);
+        keep(&mut self.size, 0.4, 2.5, d.size);
+        self.near.iter_mut().for_each(|v| keep(v, 0.0, 0.7, 0.0));
+        for s in &mut self.spots {
+            keep(&mut s.across, -60.0, 60.0, 0.0);
+            keep(&mut s.up, -45.0, 45.0, 0.0);
+            keep(&mut s.size, 0.4, 2.5, 1.0);
+        }
+        // What warns you can be moved, not switched off.
+        self.spots[WARNINGS].on = true;
+        self
     }
 }
 
@@ -83,6 +165,8 @@ enum Edge {
 }
 
 struct Paper {
+    w: usize,
+    h: usize,
     rgba: Vec<u8>,
     /// How much taller the picture is at its sides than in its middle.
     bend: f32,
@@ -94,36 +178,52 @@ struct Paper {
     line: f32,
 }
 
+/// A colour with its share, all but the share multiplied by it.
+type Mix = [u32; 4];
+
+fn mix(a: &[u8], b: &[u8], f: u32) -> Mix {
+    let (wa, wb) = (u32::from(a[3]) * (256 - f), u32::from(b[3]) * f);
+    [u32::from(a[0]) * wa + u32::from(b[0]) * wb, u32::from(a[1]) * wa + u32::from(b[1]) * wb, u32::from(a[2]) * wa + u32::from(b[2]) * wb, wa + wb]
+}
+
 impl Paper {
     fn grown(&self, x: usize) -> f32 {
-        let u = (x as f32 - W as f32 / 2.0) / (W as f32 / 2.0);
+        let u = (x as f32 - self.w as f32 / 2.0) / (self.w as f32 / 2.0);
         1.0 + self.bend * u * u
     }
 
-    /// Lays a picture on, bent as the visor is there. `level` is how much of it there is.
-    fn lay(&mut self, p: &Picture, left: i32, top: f32, level: f32) {
-        let mid = H as f32 / 2.0;
+    /// Lays a picture on, `to` as large, bent as the visor is there. `level` is how much of it there is.
+    fn lay(&mut self, p: &Picture, (left, top): (i32, f32), to: (f32, f32), level: f32) {
+        // Made much smaller, points would be left out.
+        if to.0 < p.w as f32 * 0.6 {
+            return self.lay(&draw::live::shrunk(p, 0.5), (left, top), to, level);
+        }
+        let mid = self.h as f32 / 2.0;
         // Come from above it brightens as the line passes, and settles.
-        let after = self.line - (top + p.h as f32 / 2.0);
-        if after <= 0.0 || self.level * level <= 0.004 {
+        let after = self.line - (top + to.1 / 2.0);
+        if after <= 0.0 || self.level * level <= 0.004 || p.w == 0 || p.h == 0 {
             return;
         }
         let level = self.level * level * (after / 40.0).min(1.0);
         let light = (1.0 - after / 420.0).clamp(0.0, 1.0) * 0.6;
         let k = (level * 256.0) as u32;
         let glow = (light * 256.0) as u32;
-        for sx in 0..p.w {
-            let x = left + sx as i32;
-            if x < 0 || x >= W as i32 {
+        let as_is = (to.0 - p.w as f32).abs() < 1.0;
+        let (kx, ky) = (if as_is { 1.0 } else { to.0 / p.w as f32 }, to.1 / p.h as f32);
+        for dx in 0..if as_is { p.w } else { to.0 as usize } {
+            let x = left + dx as i32;
+            if x < 0 || x >= self.w as i32 {
                 continue;
             }
             let x = x as usize;
+            let from = (((dx as f32 + 0.5) / kx - 0.5).max(0.0) * 256.0) as usize;
+            let (sx, fx) = ((from >> 8).min(p.w - 1), if as_is { 0 } else { (from & 255) as u32 });
+            let beside = if sx + 1 < p.w { 4 } else { 0 };
             let grown = self.grown(x);
             let y0 = (mid + (top - mid) * grown - self.shift).ceil().max(0.0);
-            let y1 = (mid + (top + p.h as f32 - mid) * grown - self.shift).ceil().min(H as f32);
-            let step = 65536.0 / grown;
-            let mut at = (((y0 + self.shift - mid) / grown + mid - top) * 65536.0 - 32768.0) as i64;
-            let step = step as i64;
+            let y1 = (mid + (top + to.1 - mid) * grown - self.shift).ceil().min(self.h as f32);
+            let step = (65536.0 / (grown * ky)) as i64;
+            let mut at = (((y0 + self.shift - mid) / grown + mid - top) / ky * 65536.0 - 32768.0) as i64;
             let last = p.h - 1;
             for y in y0 as usize..y1.max(0.0) as usize {
                 let row = (at >> 16).clamp(0, last as i64) as usize;
@@ -131,61 +231,54 @@ impl Paper {
                 at += step;
                 let a = (row * p.w + sx) * 4;
                 let b = if row < last { a + p.w * 4 } else { a };
-                let (a, b) = (&p.rgba[a..a + 4], &p.rgba[b..b + 4]);
-                let (wa, wb) = (u32::from(a[3]) * (256 - f), u32::from(b[3]) * f);
-                let sum = wa + wb;
-                if sum < 256 {
+                let mut c = mix(&p.rgba[a..a + 4], &p.rgba[b..b + 4], f);
+                if fx > 0 && beside > 0 {
+                    let d = mix(&p.rgba[a + 4..a + 8], &p.rgba[b + 4..b + 8], f);
+                    (0..4).for_each(|i| c[i] = (c[i] >> 8) * (256 - fx) + (d[i] >> 8) * fx);
+                }
+                if c[3] < 256 {
                     continue;
                 }
-                let alpha = (sum >> 8) * k >> 8;
+                let alpha = (c[3] >> 8) * k >> 8;
                 if alpha == 0 {
                     continue;
                 }
-                let to = &mut self.rgba[(y * W + x) * 4..][..4];
+                let to = &mut self.rgba[(y * self.w + x) * 4..][..4];
                 let under = u32::from(to[3]);
-                let all = alpha + under * (255 - alpha) / 255;
+                let all = alpha + (under * (255 - alpha) + 127) / 255;
                 for i in 0..3 {
-                    let v = (u32::from(a[i]) * wa + u32::from(b[i]) * wb) / sum;
+                    let v = (c[i] / c[3]).min(255);
                     let v = v + ((255 - v) * glow >> 8);
-                    to[i] = if under == 0 { v as u8 } else { ((v * alpha * 255 + u32::from(to[i]) * under * (255 - alpha)) / (all * 255)) as u8 };
+                    to[i] = if under == 0 { v as u8 } else { ((v * alpha * 255 + u32::from(to[i]) * under * (255 - alpha)) / (all * 255)).min(255) as u8 };
                 }
                 to[3] = all as u8;
             }
         }
     }
 
-    fn put(&mut self, p: &Picture, x: f32, y: Edge, level: f32) {
-        let left = (x * W as f32) as i32 - p.w as i32 / 2;
+    /// `k` is how much larger or smaller than it was drawn. Says where it went: left, top, width, height.
+    fn put(&mut self, p: &Picture, (x, y): (f32, Edge), k: f32, level: f32) -> [f32; 4] {
+        let (w, h) = (p.w as f32 * k, p.h as f32 * k);
+        let left = x * self.w as f32 - w / 2.0;
         let top = match y {
-            Edge::Top(v) => v * H as f32,
-            Edge::Bottom(v) => v * H as f32 - p.h as f32,
-            Edge::Middle(v) => v * H as f32 - p.h as f32 / 2.0,
+            Edge::Top(v) => v * self.h as f32,
+            Edge::Bottom(v) => v * self.h as f32 - h,
+            Edge::Middle(v) => v * self.h as f32 - h / 2.0,
         };
-        self.lay(p, left.clamp(0, (W.saturating_sub(p.w)) as i32), top, level);
-    }
-
-    /// Several below each other from the top, or above each other from the bottom.
-    fn stack(&mut self, x: f32, from: Edge, all: &[Option<&Picture>]) {
-        let gap = 16.0 / H as f32;
-        let mut at = from;
-        for p in all.iter().flatten() {
-            self.put(p, x, at, 1.0);
-            let h = p.h as f32 / H as f32 + gap;
-            at = match at {
-                Edge::Top(v) => Edge::Top(v + h),
-                Edge::Bottom(v) => Edge::Bottom(v - h),
-                other => other,
-            };
-        }
+        // Never moved out of sight.
+        let left = (left as i32).clamp(0, (self.w as f32 - w).max(0.0) as i32);
+        let top = top.clamp(0.0, (self.h as f32 - h).max(0.0));
+        self.lay(p, (left, top), (w, h), level);
+        [left as f32, top, w, h]
     }
 
     /// Frost and haze lie over all of it.
     fn cover(&mut self, p: &Picture) {
-        for y in 0..H {
-            for x in 0..W {
-                let c = &p.rgba[((y * p.h / H) * p.w + x * p.w / W) * 4..][..4];
+        for y in 0..self.h {
+            for x in 0..self.w {
+                let c = &p.rgba[((y * p.h / self.h) * p.w + x * p.w / self.w) * 4..][..4];
                 let a = (f32::from(c[3]) * self.level) as u32;
-                let to = &mut self.rgba[(y * W + x) * 4..][..4];
+                let to = &mut self.rgba[(y * self.w + x) * 4..][..4];
                 if a > u32::from(to[3]) {
                     to.copy_from_slice(&[c[0], c[1], c[2], a as u8]);
                 }
@@ -194,69 +287,151 @@ impl Paper {
     }
 }
 
-/// The whole visor. `bend` is how much the picture itself is bent.
-pub fn compose(b: &Boxes, set: &Set, power: Power, bend: f32) -> Option<Picture> {
+/// Lays the parts out: each where it stands by itself, and from there by as much as you moved it.
+struct Table<'a> {
+    paper: Paper,
+    set: &'a Set,
+    per: f32,
+    /// How much larger or smaller than drawn everything is.
+    k: f32,
+    /// The part being moved, and where all of it is.
+    marked: Option<usize>,
+    around: Option<[f32; 4]>,
+}
+
+impl Table<'_> {
+    /// Several below each other from the top, or above each other from the bottom.
+    fn stack(&mut self, x: f32, from: Edge, all: &[(usize, Option<&Picture>)]) {
+        let [aside, ends] = self.set.near.map(|v| 1.0 - v);
+        let inward = |v: f32, k: f32| 0.5 + (v - 0.5) * k;
+        let (x, mut at) = (inward(x, aside), match from {
+            Edge::Top(v) => Edge::Top(inward(v, ends)),
+            Edge::Bottom(v) => Edge::Bottom(inward(v, ends)),
+            Edge::Middle(v) => Edge::Middle(inward(v, ends)),
+        });
+        let (w, h) = (self.paper.w as f32, self.paper.h as f32);
+        for (n, p) in all.iter().filter_map(|(n, p)| p.map(|p| (*n, p))) {
+            let spot = self.set.spots[n];
+            if !spot.on && self.marked != Some(n) {
+                continue;
+            }
+            let k = self.k * spot.size;
+            let up = spot.up * self.per / h;
+            let to = match at {
+                Edge::Top(v) => Edge::Top(v - up),
+                Edge::Bottom(v) => Edge::Bottom(v - up),
+                Edge::Middle(v) => Edge::Middle(v - up),
+            };
+            // One that is switched off is still to be seen while you are at it.
+            let r = self.paper.put(p, (x + spot.across * self.per / w, to), k, if spot.on { 1.0 } else { 0.35 });
+            if self.marked == Some(n) {
+                let a = self.around.unwrap_or(r);
+                let (right, low) = ((a[0] + a[2]).max(r[0] + r[2]), (a[1] + a[3]).max(r[1] + r[3]));
+                let (left, top) = (a[0].min(r[0]), a[1].min(r[1]));
+                self.around = Some([left, top, right - left, low - top]);
+            }
+            let step = (p.h as f32 * k + 16.0) / h;
+            at = match at {
+                Edge::Top(v) => Edge::Top(v + step),
+                Edge::Bottom(v) => Edge::Bottom(v - step),
+                other => other,
+            };
+        }
+    }
+}
+
+/// What is being moved, and the words that say how.
+#[derive(Clone)]
+pub struct Moving {
+    pub spot: Option<usize>,
+    pub words: std::sync::Arc<Picture>,
+    pub accent: [u8; 3],
+}
+
+/// The whole visor. `bend` is how much the picture itself is bent; `drawn` is the size its parts were drawn for.
+pub fn compose(b: &Boxes, set: &Set, power: Power, bend: f32, moving: Option<&Moving>, drawn: f32) -> Option<Picture> {
     if power.away() {
         return None;
     }
     let t = power.since;
+    let (w, h, per) = set.points();
+    let high = h as f32;
     // It comes down over your eyes with the helmet, and lifts off with it.
     let (shift, level) = if power.on { (1.0 - smooth(t / 0.4), smooth(t / 0.25)) } else { (smooth(t / GOES) * 0.55, 1.0 - smooth(t / GOES)) };
-    let line = if power.on { (t - 0.45) / 0.75 * 1.5 * H as f32 } else { f32::MAX };
-    let mut paper = Paper { rgba: vec![0; W * H * 4], bend, shift: shift * 0.42 * H as f32, level, line: f32::MAX };
+    let line = if power.on { (t - 0.45) / 0.75 * 1.5 * high } else { f32::MAX };
+    let mut paper = Paper { w, h, rgba: vec![0; w * h * 4], bend, shift: shift * 0.42 * high, level, line: f32::MAX };
     if let Some(mist) = &b.extras[extra::MIST] {
         paper.cover(mist);
     }
+    let k = set.size / drawn * per / PER;
+    let marked = moving.and_then(|m| m.spot);
     if set.rim {
         // Its lines run out from the middle to both sides. They have the visor's shape already.
         let bend = std::mem::take(&mut paper.bend);
-        let k = if power.on { smooth((t - 0.1) / 0.5) } else { 1.0 };
-        for (p, at) in b.rim.iter().flat_map(|r| [(&r.top, Edge::Top(0.0)), (&r.bottom, Edge::Bottom(1.0))]) {
-            if k >= 1.0 {
-                paper.put(p, 0.5, at, 1.0);
+        let open = if power.on { smooth((t - 0.1) / 0.5) } else { 1.0 };
+        for (p, low) in b.rim.iter().flat_map(|r| [(&r.top, false), (&r.bottom, true)]) {
+            // Drawn for another shape while you are changing it: stretched until the new ones are there.
+            let to = (w as f32, high / 2.0);
+            let at = (0, if low { high / 2.0 } else { 0.0 });
+            if open >= 1.0 {
+                paper.lay(p, at, to, 1.0);
             } else {
-                paper.put(&looks::opened(p, k), 0.5, at, 1.0);
+                paper.lay(&looks::opened(p, open), at, to, 1.0);
             }
-        }
-        if let Some(h) = &b.heading {
-            paper.put(h, 0.5, Edge::Top(0.010), k);
         }
         paper.bend = bend;
     }
-    paper.line = line;
+    let mut table = Table { paper, set, per, k, marked, around: None };
+    if set.rim {
+        table.stack(0.5, Edge::Top(0.010), &[(COMPASS, b.heading.as_deref())]);
+    }
+    table.paper.line = line;
     let x = |n: usize| b.extras[n].as_deref();
-    paper.stack(0.5, Edge::Top(0.085), &[x(extra::LAMPS), b.alert.as_deref(), x(extra::NAME), x(extra::ARCS)]);
-    paper.stack(0.165, Edge::Top(0.15), &[x(extra::CARDS)]);
-    let talk = b.talk.as_ref().map(|t| draw::live::fit(t, (W as f32 * 0.27) as usize));
-    paper.stack(0.835, Edge::Top(0.15), &[talk.as_deref(), x(extra::SIDE)]);
-    paper.stack(0.17, Edge::Bottom(0.90), &[b.parts[draw::LEFT].as_deref(), b.live[0].as_deref()]);
-    paper.stack(0.83, Edge::Bottom(0.90), &[b.parts[draw::RIGHT].as_deref(), b.live[1].as_deref()]);
-    paper.stack(0.5, Edge::Bottom(0.955), &[b.parts[draw::MIDDLE].as_deref(), b.parts[draw::MORE].as_deref(), b.keys.as_deref()]);
+    table.stack(0.5, Edge::Top(0.085), &[(WARNINGS, x(extra::LAMPS)), (WARNINGS, b.alert.as_deref()), (WARNINGS, x(extra::NAME)), (WARNINGS, x(extra::ARCS))]);
+    table.stack(0.165, Edge::Top(0.15), &[(CARDS, x(extra::CARDS))]);
+    let talk = b.talk.as_ref().map(|t| draw::live::fit(t, (w as f32 * 0.27 / k.max(0.1)) as usize));
+    table.stack(0.835, Edge::Top(0.15), &[(TALK, talk.as_deref()), (TALK, x(extra::SIDE))]);
+    table.stack(0.17, Edge::Bottom(0.90), &[(LEFT, b.parts[draw::LEFT].as_deref()), (CRAFT, b.live[0].as_deref())]);
+    table.stack(0.83, Edge::Bottom(0.90), &[(RIGHT, b.parts[draw::RIGHT].as_deref()), (HEIGHT, b.live[1].as_deref())]);
+    table.stack(0.5, Edge::Bottom(0.955), &[(MIDDLE, b.parts[draw::MIDDLE].as_deref()), (MIDDLE, b.parts[draw::MORE].as_deref()), (MIDDLE, b.keys.as_deref())]);
+    // What belongs to your aim stays in the middle.
     for (n, y) in [(extra::SCALES, 0.46), (extra::AIM, 0.5)] {
         if let Some(p) = x(n) {
-            paper.put(p, 0.5, Edge::Middle(y), 1.0);
+            table.paper.put(p, (0.5, Edge::Middle(y)), k, 1.0);
         }
     }
     if let Some(p) = x(extra::TAPE) {
-        paper.put(p, 0.03, Edge::Middle(0.5), 1.0);
+        table.paper.put(p, (0.5 - 0.47 * (1.0 - set.near[0]), Edge::Middle(0.5)), k, 1.0);
     }
-    if let Some(p) = &b.live[2] {
-        paper.put(p, 0.5, Edge::Middle(0.33), 1.0);
+    if moving.is_none() || marked == Some(CALL) {
+        table.stack(0.5, Edge::Middle(0.33), &[(CALL, b.live[2].as_deref())]);
     }
+    let around = table.around;
+    let mut paper = table.paper;
     if power.on && t < COMES {
         paper.line = f32::MAX;
-        if let Some(sweep) = b.rim.as_deref().map(|r| &r.sweep).filter(|_| (0.0..H as f32).contains(&line)) {
-            paper.put(sweep, 0.5, Edge::Middle(line / H as f32), 1.0 - t / COMES * 0.5);
+        if let Some(sweep) = b.rim.as_deref().map(|r| &r.sweep).filter(|_| (0.0..high).contains(&line)) {
+            let wide = w as f32 * 0.9;
+            paper.lay(sweep, ((w as f32 * 0.05) as i32, line - 23.0), (wide, 46.0), 1.0 - t / COMES * 0.5);
         }
-        if let Some(r) = &b.rim {
-            paper.put(&r.word, 0.5, Edge::Middle(0.42), smooth((t - 0.35) / 0.2) * (1.0 - smooth((t - 1.05) / 0.4)));
+        if let Some(r) = b.rim.as_ref().filter(|_| moving.is_none()) {
+            paper.put(&r.word, (0.5, Edge::Middle(0.42)), 1.0, smooth((t - 0.35) / 0.2) * (1.0 - smooth((t - 1.05) / 0.4)));
         }
     }
-    Some(Picture { w: W, h: H, rgba: paper.rgba })
+    if let Some(m) = moving {
+        paper.line = f32::MAX;
+        if let Some([x, y, wide, tall]) = around {
+            let (x, y, wide, tall) = (x - 12.0, y - 12.0, wide + 24.0, tall + 24.0);
+            paper.lay(&looks::frame(wide as usize, tall as usize, m.accent), (x as i32, y), (wide.floor(), tall.floor()), 1.0);
+        }
+        paper.put(&m.words, (0.5, Edge::Middle(0.47)), per / PER, 1.0);
+    }
+    Some(Picture { w, h, rgba: paper.rgba })
 }
 
-/// How large it is and how round, for a headset `distance` metres away: its width, and SteamVR's measure of the curve.
-pub fn size(set: &Set, distance: f32) -> (f32, f32) {
+/// How large it is and how round, that far away: its width, and SteamVR's measure of the curve.
+pub fn size(set: &Set) -> (f32, f32) {
+    let distance = set.far;
     let angle = set.wide.clamp(40.0, 150.0).to_radians();
     let c = set.curve.clamp(0.0, 1.0);
     let flat = 2.0 * distance * (angle.min(2.4) / 2.0).tan();
@@ -299,25 +474,26 @@ mod tests {
         let mut b = Boxes::default();
         b.parts = [Some(solid(600, 120).into()), Some(solid(500, 200).into()), Some(solid(500, 200).into()), None];
         b.live[0] = Some(solid(300, 150).into());
-        let p = compose(&b, &Set { on: true, rim: false, ..Set::default() }, there(true, 9.0), 0.2).unwrap();
-        let at = |x: usize, y: usize| p.rgba[(y * W + x) * 4 + 3];
-        for y in H / 4..H * 3 / 4 {
-            assert!((W * 3 / 8..W * 5 / 8).all(|x| at(x, y) == 0), "something in the middle of the view");
+        let p = compose(&b, &Set { rim: false, ..Set::default() }, there(true, 9.0), 0.2, None, 1.0).unwrap();
+        let (w, h) = (p.w, p.h);
+        let at = |x: usize, y: usize| p.rgba[(y * w + x) * 4 + 3];
+        for y in h / 4..h * 3 / 4 {
+            assert!((w * 3 / 8..w * 5 / 8).all(|x| at(x, y) == 0), "something in the middle of the view");
         }
-        let tall = |x: usize| (0..H).filter(|y| at(x, *y) > 0).count();
+        let tall = |x: usize| (0..h).filter(|y| at(x, *y) > 0).count();
         // The left hand: its outer edge is taller than its inner one, both parts of it.
-        assert!(tall(W * 17 / 100 - 140) > tall(W * 17 / 100 + 140) + 6, "{} {}", tall(W * 17 / 100 - 140), tall(W * 17 / 100 + 140));
-        assert_eq!(&p.rgba[((H * 85 / 100) * W + W * 17 / 100) * 4..][..4], &[200, 100, 50, 255], "colours stay");
+        assert!(tall(w * 17 / 100 - 140) > tall(w * 17 / 100 + 140) + 6, "{} {}", tall(w * 17 / 100 - 140), tall(w * 17 / 100 + 140));
+        assert_eq!(&p.rgba[((h * 85 / 100) * w + w * 17 / 100) * 4..][..4], &[200, 100, 50, 255], "colours stay");
     }
 
     #[test]
     fn lifting_off_it_thins_and_rises() {
         let mut b = Boxes::default();
         b.parts[0] = Some(solid(600, 120).into());
-        let set = Set { on: true, rim: false, ..Set::default() };
-        let look = |power| compose(&b, &set, power, 0.0).map(|p| {
-            let rows: Vec<usize> = (0..H).filter(|y| p.rgba[(y * W + W / 2) * 4 + 3] > 0).collect();
-            (rows.first().copied().unwrap_or(H), p.rgba.chunks(4).map(|c| c[3]).max().unwrap())
+        let (w, h, _) = Set::default().points();
+        let look = |power| compose(&b, &Set { rim: false, ..Set::default() }, power, 0.0, None, 1.0).map(|p| {
+            let rows: Vec<usize> = (0..h).filter(|y| p.rgba[(y * w + w / 2) * 4 + 3] > 0).collect();
+            (rows.first().copied().unwrap_or(h), p.rgba.chunks(4).map(|c| c[3]).max().unwrap())
         });
         let (full, half) = (look(there(true, 9.0)).unwrap(), look(there(false, GOES / 2.0)).unwrap());
         assert!(half.0 + 40 < full.0 && half.1 < full.1 - 60, "{full:?} {half:?}");
@@ -327,9 +503,90 @@ mod tests {
 
     #[test]
     fn a_full_curve_keeps_every_part_equally_far() {
-        let (w, c) = size(&Set { wide: 90.0, curve: 1.0, ..Set::default() }, 1.2);
+        let (w, c) = size(&Set { wide: 90.0, curve: 1.0, far: 1.2, ..Set::default() });
         // Valve: curvature = width / (2 pi radius).
         assert!((w / (std::f32::consts::TAU * c) - 1.2).abs() < 0.001 && (w - 1.2 * std::f32::consts::FRAC_PI_2).abs() < 0.001);
-        assert_eq!(size(&Set { curve: 0.0, ..Set::default() }, 1.0).1, 0.0);
+        assert_eq!(size(&Set { curve: 0.0, ..Set::default() }).1, 0.0);
+    }
+
+    /// Where a colour is: left, top, right, bottom.
+    fn found(p: &Picture, c: [u8; 3]) -> [usize; 4] {
+        let all: Vec<_> = (0..p.w * p.h).filter(|n| p.rgba[n * 4 + 3] > 100 && (0..3).all(|i| p.rgba[n * 4 + i].abs_diff(c[i]) < 12)).map(|n| (n % p.w, n / p.w)).collect();
+        [all.iter().map(|p| p.0).min().unwrap(), all.iter().map(|p| p.1).min().unwrap(), all.iter().map(|p| p.0).max().unwrap() + 1, all.iter().map(|p| p.1).max().unwrap() + 1]
+    }
+
+    #[test]
+    fn each_part_moves_and_grows_by_itself() {
+        let mut b = Boxes::default();
+        let (blue, red) = ([10, 20, 250], [250, 20, 10]);
+        let of = |c: [u8; 3]| Picture { w: 400, h: 100, rgba: [c[0], c[1], c[2], 255].repeat(400 * 100) };
+        b.parts = [None, Some(of(blue).into()), Some(of(red).into()), None];
+        let flat = Set { rim: false, ..Set::default() };
+        let show = |set: &Set| compose(&b, set, there(true, 9.0), 0.0, None, 1.0).unwrap();
+        let before = show(&flat);
+        let (l0, r0) = (found(&before, blue), found(&before, red));
+        assert_eq!((l0[2] - l0[0], l0[3] - l0[1]), (400, 100));
+        // Ten degrees in, five up, half as large again: the other one stays.
+        let mut set = flat;
+        set.spots[RIGHT] = Spot { across: -10.0, up: 5.0, size: 1.5, on: true };
+        let p = show(&set);
+        let (l, r) = (found(&p, blue), found(&p, red));
+        assert_eq!(l, l0);
+        let mid = |r: [usize; 4]| (r[0] + r[2]) as f32 / 2.0;
+        assert!((mid(r0) - mid(r) - 240.0).abs() < 2.0, "{r0:?} {r:?}");
+        assert!((r0[3] as f32 - r[3] as f32 - 120.0).abs() < 2.0 && r[2] - r[0] == 600 && (149..=151).contains(&(r[3] - r[1])), "{r:?}");
+        // Left out it is gone, and the other one stays.
+        set.spots[RIGHT].on = false;
+        let p = show(&set);
+        assert!(p.rgba.chunks(4).all(|c| c[3] == 0 || c[0] < 100) && found(&p, blue) == l0);
+        // Everything in from the sides, in size as it was.
+        let p = show(&Set { near: [0.4, 0.0], ..flat });
+        let l = found(&p, blue);
+        assert!(l[0] > l0[0] + 200 && l[2] - l[0] == 400 && l[1] == l0[1], "{l:?}");
+    }
+
+    #[test]
+    fn a_wider_visor_leaves_things_as_large_as_they_were() {
+        let mut b = Boxes::default();
+        b.parts[0] = Some(solid(600, 120).into());
+        for wide in [60.0, 95.0, 130.0] {
+            for tall in [30.0, 54.0, 90.0] {
+                let set = Set { rim: false, wide, tall, ..Set::default() };
+                let (w, h, per) = set.points();
+                assert!(w % 2 == 0 && h % 2 == 0 && w * h < 3_700_000);
+                let p = compose(&b, &set, there(true, 9.0), 0.0, None, 1.0).unwrap();
+                let r = found(&p, [200, 100, 50]);
+                assert!(((r[2] - r[0]) as f32 / per - 25.0).abs() < 0.2, "{wide} {tall} {r:?}");
+            }
+        }
+        // Drawn for half as large and shown so, nothing is stretched.
+        let p = compose(&b, &Set { rim: false, size: 0.5, ..Set::default() }, there(true, 9.0), 0.0, None, 0.5).unwrap();
+        assert_eq!(found(&p, [200, 100, 50])[2] - found(&p, [200, 100, 50])[0], 600);
+    }
+
+    #[test]
+    fn a_thin_layer_over_a_bright_line_leaves_its_colour() {
+        let mut b = Boxes::default();
+        let line = Picture { w: 400, h: 100, rgba: [255, 176, 40, 255].repeat(400 * 100) };
+        for a in 1..=255u8 {
+            let mut paper = Paper { w: 40, h: 40, rgba: [255, 176, 40, a].repeat(1600), bend: 0.0, shift: 0.0, level: 1.0, line: f32::MAX };
+            paper.lay(&Picture { w: 20, h: 20, rgba: [255, 176, 40, 26].repeat(400) }, (10, 10.0), (20.0, 20.0), 1.0);
+            let c = &paper.rgba[(20 * 40 + 20) * 4..][..4];
+            assert!(c[0] > 250 && c[1].abs_diff(176) < 8, "{a}: {c:?}");
+        }
+        b.parts[1] = Some(line.into());
+        assert!(compose(&b, &Set::default(), there(true, 9.0), 0.1, None, 1.0).is_some());
+    }
+
+    #[test]
+    fn while_it_is_moved_a_part_has_its_frame_and_the_words() {
+        let mut b = Boxes::default();
+        b.parts[1] = Some(solid(400, 100).into());
+        let set = Set { rim: false, ..Set::default() };
+        let words = std::sync::Arc::new(solid(300, 80));
+        let m = Moving { spot: Some(LEFT), words, accent: [0, 250, 0] };
+        let p = compose(&b, &set, there(true, 9.0), 0.0, Some(&m), 1.0).unwrap();
+        assert!(p.rgba.chunks(4).any(|c| c[3] > 200 && c[..3].iter().all(|v| *v > 215)), "white corners");
+        assert_eq!(p.rgba[((p.h * 47 / 100) * p.w + p.w / 2) * 4..][..4], [200, 100, 50, 255], "the words in the middle");
     }
 }

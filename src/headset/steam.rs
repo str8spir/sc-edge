@@ -85,8 +85,12 @@ fn pose(o: Options, above: f32) -> [f32; 12] {
 
 /// The visor goes around you at one distance, tipped about your eyes.
 fn around(o: Options) -> [f32; 12] {
-    let (s, c) = (-o.visor.up.to_radians()).sin_cos();
-    [1.0, 0.0, 0.0, 0.0, 0.0, c, s, -s * o.distance, 0.0, -s, c, -c * o.distance]
+    let v = o.visor;
+    let (s, c) = (-v.up.to_radians()).sin_cos();
+    let (t, k) = (-v.side.to_radians()).sin_cos();
+    // First tipped, then turned to the side; the middle of it lies that far along where it looks.
+    let (x, z) = (t * c, k * c);
+    [k, -t * s, x, -x * v.far, 0.0, c, s, -s * v.far, -t, -k * s, z, -z * v.far]
 }
 
 /// One stay in SteamVR, until it closes, fails or is switched off.
@@ -109,7 +113,7 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
         return Err(format!("the overlay could not be made (error {e})"));
     }
     call!(table, SORT_ORDER, fn(u64, u32) -> i32, handle, 100);
-    headset.lock().steamvr_state = "showing in SteamVR".into();
+    headset.lock().steamvr_state = super::steam_shows().into();
     say("Headset: the HUD is ready in SteamVR.");
     let (mut seen, mut placed) = (u64::MAX, None);
     let mut size = (1.0f32, 0usize, 0usize, 1usize, false);
@@ -133,13 +137,14 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
         }
         let (options, new): (Options, Option<Next>) = {
             let mut s = headset.lock();
+            let options = Options { visor: s.stage.now(), ..s.options };
             let n = s.stage.version(Instant::now());
             // Not more than thirty pictures a second.
             let new = (n != seen && sent.elapsed() >= Duration::from_millis(33)).then(|| {
                 seen = n;
                 s.stage.steady()
             });
-            (s.options, new)
+            (options, new)
         };
         if !options.steamvr {
             call!(table, DESTROY, fn(u64) -> i32, handle);
@@ -164,7 +169,7 @@ unsafe fn session(api: &Api, headset: &Headset, say: &dyn Fn(&str)) -> Result<()
         let metre = options.width / full.max(1.0);
         let above = (h as f32 - if base == 0 { h } else { base } as f32) * metre / 2.0;
         let now = if wraps {
-            let (wide, curve) = visor::size(&options.visor, options.distance);
+            let (wide, curve) = visor::size(&options.visor);
             (around(options), wide, curve)
         } else {
             (pose(options, above), w.max(1) as f32 * metre, 0.0)

@@ -9,6 +9,8 @@ fn main() {
     let (dir, user) = (a.next().expect("a folder"), a.next().expect("your folder"));
     look::set_up(&user).unwrap();
     let s = Settings::open(&home::pages(&dir), &user.join("settings"), |e| println!("{e}"));
+    let parts: Vec<_> = sc_edge::headset::visor::SPOTS.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+    s.publish("vr", json!({ "seen": true, "parts": parts }));
     s.publish("general", json!({ "line": "Preview without the game" }));
     let home = Home { program: dir, user };
     let (path, file) = home.new_log().unwrap();

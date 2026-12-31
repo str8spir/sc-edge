@@ -252,8 +252,8 @@ fn the_pads_own_menus_are_drawn() {
         for (name, design) in DESIGNS {
             fonts.design = design;
             let mut high = None;
-            for at in 0..(Menu { kind, at: 0 }).rows(&m.direct).len() {
-                m.menu = Some(Menu { kind, at });
+            for at in 0..(Menu { kind, at: 0, vr: false }).rows(&m.direct).len() {
+                m.menu = Some(Menu { kind, at, vr: false });
                 let pic = draw::strip(&fonts, &Hud::default().step(1.0, 0, &m, true, false), 0.4);
                 // The list has the first design's ground.
                 check(&pic, 0.4, &format!("strip for {name}, {context:?}, line {at}"));

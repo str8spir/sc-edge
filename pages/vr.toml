@@ -14,14 +14,99 @@ default = false
 test = "visor"
 
 [[section.control]]
+key = "visor-edit"
+type = "button"
+label = "Set it up in the headset"
+help = "Put the headset on first. The sticks then move and size the visor and each part of it, and the game sees nothing of the controller until you press Cross. Also in the pad menu: Mute + touchpad, visor: move parts."
+
+[[section.control]]
+key = "visor_rim"
+type = "toggle"
+label = "Lines along the visor's rim"
+default = true
+
+[[section.control]]
+key = "visor_lines"
+type = "choice"
+label = "Design of the lines"
+default = "shell"
+options = ["shell", "arcs", "brackets", "hexes", "circuit", "ticks", "wings", "hairline"]
+hints = { shell = "The edge of a helmet, from the brow to the chin.", arcs = "Rings with a fine scale round both temples.", brackets = "Only the four corners.", hexes = "Honeycomb that thins out from the edge.", circuit = "Tracks with their ends, as on a board.", ticks = "A scale all the way round.", wings = "Feathers from the temples.", hairline = "One thin line, open in four places." }
+
+[[section.control]]
+key = "visor_without"
+type = "choice"
+label = "Without the helmet"
+help = "Warnings always come through."
+default = "nothing"
+options = ["nothing", "plain"]
+
+[[section]]
+title = "The visor's shape and place"
+help = "Its parts one by one: at the end of this page."
+
+[[section.control]]
 key = "visor_wide"
 type = "slider"
-label = "How far it reaches around you"
+label = "Width of the visor"
+help = "The parts keep their size and come closer together or further apart."
 default = 95
-min = 60
-max = 130
-step = 5
+min = 50
+max = 140
+step = 1
 unit = "°"
+
+[[section.control]]
+key = "visor_tall"
+type = "slider"
+label = "Height of the visor"
+default = 54
+min = 25
+max = 100
+step = 1
+unit = "°"
+
+[[section.control]]
+key = "visor_size"
+type = "slider"
+label = "Size of everything on it"
+default = 100
+min = 40
+max = 250
+step = 5
+unit = "%"
+
+[[section.control]]
+key = "visor_sides"
+type = "slider"
+label = "Nearer the middle, from the sides"
+help = "For what stands too far out to read. The lines stay where they are."
+default = 0
+min = 0
+max = 70
+step = 1
+unit = "%"
+
+[[section.control]]
+key = "visor_ends"
+type = "slider"
+label = "Nearer the middle, from above and below"
+default = 0
+min = 0
+max = 70
+step = 1
+unit = "%"
+
+[[section.control]]
+key = "visor_far"
+type = "slider"
+label = "Distance from your eyes"
+help = "It looks as large from there: this is only how near your eyes take it to be."
+default = 1.0
+min = 0.3
+max = 4.0
+step = 0.05
+unit = "m"
 
 [[section.control]]
 key = "visor_curve"
@@ -31,7 +116,7 @@ help = "At 100 every part is as far from your eyes as the middle."
 default = 80
 min = 0
 max = 100
-step = 5
+step = 1
 unit = "%"
 
 [[section.control]]
@@ -39,24 +124,21 @@ key = "visor_up"
 type = "slider"
 label = "Higher or lower"
 default = 0
-min = -15
-max = 15
+min = -25
+max = 25
 step = 1
 unit = "°"
 
 [[section.control]]
-key = "visor_rim"
-type = "toggle"
-label = "Lines along the visor's rim"
-default = true
-
-[[section.control]]
-key = "visor_without"
-type = "choice"
-label = "Without the helmet"
-help = "Warnings always come through."
-default = "nothing"
-options = ["nothing", "plain"]
+key = "visor_side"
+type = "slider"
+label = "More to the left or right"
+help = "For a headset that shows one side better than the other."
+default = 0
+min = -25
+max = 25
+step = 1
+unit = "°"
 
 [[section]]
 title = "SteamVR"
@@ -122,3 +204,45 @@ key = "port"
 type = "text"
 label = "Port"
 default = "51777"
+
+[[table]]
+key = "part"
+title = "The visor's parts"
+help = "Each from where it stands by itself. In the headset the sticks do the same. Warnings can be moved, but they always show."
+rows = "parts"
+
+[[table.control]]
+key = "on"
+type = "toggle"
+label = "Show it"
+default = true
+
+[[table.control]]
+key = "across"
+type = "slider"
+label = "Left or right"
+default = 0
+min = -60
+max = 60
+step = 1
+unit = "°"
+
+[[table.control]]
+key = "up"
+type = "slider"
+label = "Down or up"
+default = 0
+min = -45
+max = 45
+step = 1
+unit = "°"
+
+[[table.control]]
+key = "size"
+type = "slider"
+label = "Size"
+default = 100
+min = 40
+max = 250
+step = 5
+unit = "%"

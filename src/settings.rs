@@ -271,6 +271,11 @@ impl Settings {
         self.lock().control(page, key).is_some()
     }
 
+    /// Whether you changed it from what it is by itself.
+    pub fn changed(&self, page: &str, key: &str) -> bool {
+        self.lock().saved.get(page).is_some_and(|t| t.contains_key(key))
+    }
+
     /// Whether `set` would take it.
     pub fn suits(&self, page: &str, key: &str, value: &Value) -> bool {
         self.lock().control(page, key).is_some_and(|c| fits(c, value))

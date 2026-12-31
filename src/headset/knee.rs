@@ -78,6 +78,7 @@ fn serve(mut stream: TcpStream, headset: &Headset, port: u16) {
         return reply(&mut stream, "404 Not Found", "text/plain", "", b"no");
     };
     let have: Option<u64> = have.parse().ok();
+    headset.lock().kneeboard_at = Some(Instant::now());
     let until = Instant::now() + HELD;
     loop {
         let found = {

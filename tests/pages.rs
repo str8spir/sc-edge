@@ -132,7 +132,7 @@ fn every_row_of_the_pads_menus_does_something() {
     let code = code();
     let all = sc_edge::direct::COMMANDS.iter().map(|c| c.0.to_owned()).collect();
     for kind in [Kind::Ship, Kind::Options] {
-        for Row { label, act, cmd } in (Menu { kind, at: 0 }).rows(&all) {
+        for Row { label, act, cmd } in (Menu { kind, at: 0, vr: true }).rows(&all) {
             let known = match act.strip_prefix("key:") {
                 Some(keys) => keys.split('+').all(|k| sc_edge::map::key(k).is_some()),
                 None => act == "step:down" || act == "none" && !cmd.is_empty() || code.contains(&format!("\"{act}\" =>")) || code.contains(&format!("\"{act}\" | ")) || code.contains(&format!("| \"{act}\"")),

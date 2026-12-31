@@ -26,7 +26,7 @@ pub fn panel(tanks: bool) -> Option<Panel> {
     Some(Panel { pops: Vec::new(), steps: None, bars: Vec::new(), beat: true, ..p })
 }
 
-/// `scale` is the headset's.
+/// `scale` is the headset's. The lines are not among it: they go by the visor's own shape.
 pub fn boxes(fonts: &Fonts, finish: Finish, accent: [u8; 3], scale: f32) -> Boxes {
     let look = Look { fonts: fonts.clone(), accent, finish, scale };
     let holds = liquid::holds(fonts.design);
@@ -39,7 +39,7 @@ pub fn boxes(fonts: &Fonts, finish: Finish, accent: [u8; 3], scale: f32) -> Boxe
     });
     let mut craft = live::Stage::new(live::How { look: look.clone(), rest: None, moves: false, headset: None });
     craft.told(live::Now { pull: None, ..live::sample(&live::Wishes { craft: Some(true), height: Some(5_000.0), pull_up: false, soon: false }, holds) });
-    let mut b = Boxes { parts: parts.map(|p| p.map(Into::into)), rim: Some(visor::rim(&look).into()), heading: Some(visor::heading(&look, 74.0).into()), ..Boxes::default() };
+    let mut b = Boxes { parts: parts.map(|p| p.map(Into::into)), rim: None, heading: Some(visor::heading(&look, 74.0).into()), ..Boxes::default() };
     let mut extras = extra::Stage::new(extra::How { look, headset: None, screen: (extra::BOXES, extra::BOXES) });
     let mut scene = shows::scene("cargo", 3.0).unwrap_or_default();
     for name in ["holo", "far-ring"] {
