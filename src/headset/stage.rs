@@ -79,6 +79,9 @@ struct Eyes {
     tracker: Tracker,
     /// What the headset last said, for whoever takes the next step.
     new: Option<Option<[f32; 2]>>,
+    /// When it last did, and when the ring or a dot was last moved.
+    heard: Option<Instant>,
+    marked: Option<Instant>,
     at: Option<Instant>,
     seen: Seen,
     /// There was a gaze at some time.
@@ -105,6 +108,11 @@ struct Checking {
 /// How long you have to read what the eye check wants from you, and what it found.
 const READ: f32 = 4.0;
 const RESULT: f32 = 14.0;
+/// Every move of the ring takes a whole new picture: beside the game it moves ten times a second, on trial twenty.
+const RING: Duration = Duration::from_millis(100);
+const ON_TRIAL: Duration = Duration::from_millis(50);
+/// Not a word from the headset for so long, and SteamVR has closed.
+const SILENT: Duration = Duration::from_millis(600);
 
 /// What is to be seen now.
 pub struct Frame {
@@ -313,14 +321,24 @@ impl Stage {
         let set = self.now();
         let e = &mut self.eyes;
         if let Some(new) = e.new.take() {
+            e.heard = Some(now);
             e.seen = e.tracker.step(secs, new);
             e.ever |= matches!(e.seen, Seen::At(_));
         }
+        if e.heard.is_some_and(|t| now.saturating_duration_since(t) >= SILENT) {
+            (e.seen, e.tracker, e.heard) = (Seen::Nothing, Tracker::default(), None);
+        }
+        let due = |every: Duration| e.marked.is_none_or(|t| now.saturating_duration_since(t) >= every);
+        let (ring_due, dot_due) = (due(if e.test.is_some() { ON_TRIAL } else { RING }), due(ON_TRIAL));
         let raw = if let Seen::At(at) = e.seen { Some(at) } else { None };
         if let Some(c) = &mut e.check {
-            self.version += 1;
+            if dot_due && c.dots.is_some() {
+                e.marked = Some(now);
+                self.version += 1;
+            }
             if c.until.is_some_and(|t| now >= t) {
                 e.check = None;
+                self.version += 1;
             } else if c.dots.is_none() && c.until.is_none() && now.saturating_duration_since(c.since).as_secs_f32() >= READ {
                 c.dots = Some(Check::default());
             } else if let Some(d) = &mut c.dots {
@@ -346,13 +364,14 @@ impl Stage {
         let ring = at.filter(|_| wish.on && (wish.ring || trying.is_some()));
         let looked = Looked { grown: e.focus.grown(), times: wish.times, inward: wish.inward, clear: wish.clear, ring };
         let looked = if looked.ring.is_none() && looked.grown.iter().all(|g| *g == 0.0) { Looked::default() } else { looked };
-        // The ring does not need every hair's breadth.
+        // The ring does not need every hair's breadth. It comes and goes at once.
         let far = |a: Option<[f32; 2]>, b: Option<[f32; 2]>| match (a, b) {
-            (Some(a), Some(b)) => (a[0] - b[0]).hypot(a[1] - b[1]) > per * 0.15,
+            (Some(a), Some(b)) => (a[0] - b[0]).hypot(a[1] - b[1]) > per * 0.3 && ring_due,
             (a, b) => a != b,
         };
         if moved || far(looked.ring, e.looked.ring) || (looked.grown, looked.times, looked.inward, looked.clear) != (e.looked.grown, e.looked.times, e.looked.inward, e.looked.clear) {
             e.looked = looked;
+            e.marked = Some(now);
             self.version += 1;
         }
     }
@@ -680,6 +699,31 @@ mod tests {
         s.wish.on = false;
         gaze(&mut s, &mut now, 1.0, |_, _| None);
         assert_eq!((of_right(&s).0, s.eyes.looked, s.seen()), (wide, Looked::default(), Seen::Nothing));
+    }
+
+    #[test]
+    fn the_ring_takes_ten_pictures_a_second_and_goes_with_steamvr() {
+        let mut s = Stage::default();
+        let mut now = Instant::now();
+        s.parts([Some(solid(300, 60, 200)), None, Some(solid(200, 80, 200)), None]);
+        s.setup(Set { on: true, rim: false, ..Set::default() });
+        s.helmet(true);
+        s.wish = Wish { on: true, ring: true, ..Wish::default() };
+        gaze(&mut s, &mut now, 2.0, |_, _| Some([0.0, 0.0]));
+        let v = s.version(now);
+        gaze(&mut s, &mut now, 2.0, |_, n| Some([(n as f32 * 0.7).sin() * 8.0, 5.0]));
+        let new = s.version(now) - v;
+        assert!((12..=22).contains(&new), "{new}");
+        // SteamVR closes while you look at the right side: nothing more comes, and the part goes back.
+        let [x, y, w, h] = s.eyes.places[visor::RIGHT].unwrap();
+        let at = visor::seen_at(&s.visor, [x + w / 2.0, y + h / 2.0]);
+        gaze(&mut s, &mut now, 1.5, |_, n| Some([at[0], at[1] + (n % 3) as f32 * 0.1]));
+        assert_eq!(s.eyes.looked.grown[visor::RIGHT], 1.0);
+        for _ in 0..100 {
+            now += Duration::from_millis(20);
+            s.version(now);
+        }
+        assert_eq!((s.seen(), s.eyes.looked), (Seen::Nothing, Looked::default()));
     }
 
     #[test]

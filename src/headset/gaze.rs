@@ -123,6 +123,9 @@ impl Default for Wish {
     }
 }
 
+/// More than this, in degrees, is nothing to make up for: the headset's own calibration is off. The sliders end there too.
+pub const MOST: f32 = 10.0;
+
 impl Wish {
     pub fn sane(mut self) -> Self {
         let d = Wish::default();
@@ -132,7 +135,7 @@ impl Wish {
         keep(&mut self.inward, 0.0, 25.0, d.inward);
         keep(&mut self.clear, 0.0, 1.0, d.clear);
         for n in 0..2 {
-            keep(&mut self.shift[n], -15.0, 15.0, 0.0);
+            keep(&mut self.shift[n], -MOST, MOST, 0.0);
             keep(&mut self.stretch[n], 0.5, 2.0, 1.0);
         }
         self
@@ -313,7 +316,7 @@ fn fit(pairs: &[(/* the dot */ [f32; 2], /* the tracker */ [f32; 2])]) -> Found 
     }
     let w = Wish { shift, stretch, ..Wish::default() };
     let left = pairs.iter().map(|(dot, eye)| { let a = w.right(*eye); (a[0] - dot[0]).hypot(a[1] - dot[1]) }).sum::<f32>() / n;
-    if left > 4.0 { Found::Unsteady } else { Found::Good { shift, stretch, left } }
+    if left > 4.0 || shift.iter().any(|v| v.abs() > MOST) { Found::Unsteady } else { Found::Good { shift, stretch, left } }
 }
 
 /// The game's own two values for its eye cursor, in radians, as they are typed into its console.
@@ -439,6 +442,8 @@ mod tests {
         let w = Wish { shift, stretch, ..Wish::default() };
         assert!((w.right([-2.0, 1.5])[0]).abs() < 0.3 && w.right([-2.0, 1.5])[1].abs() < 0.3);
         assert_eq!(run(|_, _| None), Found::NoGaze);
+        assert!(matches!(run(|[x, y], n| Some([x + noise(n), y - 9.5])), Found::Good { .. }));
+        assert_eq!(run(|[x, y], n| Some([x - 3.0 + noise(n), y - 12.0])), Found::Unsteady, "too much to make up for");
         assert_eq!(run(|_, n| Some([(n * 37 % 40) as f32, (n * 53 % 30) as f32])), Found::Unsteady);
         assert_eq!(run(|_, n| Some([noise(n), noise(n)])), Found::Unsteady, "looking straight ahead all the time");
         assert_eq!(run(|[x, y], n| Some([-x + noise(n), y])), Found::Unsteady, "the wrong way round");

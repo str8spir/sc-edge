@@ -54,7 +54,12 @@ pub fn checked(s: &Settings, found: &Found) -> Result<(bool, Vec<String>), Strin
         Found::Good { shift, stretch, left } => {
             let tenth = |v: f32| Value::from((f64::from(v) * 10.0).round() / 10.0);
             let whole = |v: f32| Value::from((v * 100.0).round() as i64);
-            for (key, v) in [("gaze_across", tenth(shift[0])), ("gaze_up", tenth(shift[1])), ("gaze_wide", whole(stretch[0])), ("gaze_tall", whole(stretch[1]))] {
+            let all = [("gaze_across", tenth(shift[0])), ("gaze_up", tenth(shift[1])), ("gaze_wide", whole(stretch[0])), ("gaze_tall", whole(stretch[1]))];
+            // All of it or nothing.
+            if let Some((key, v)) = all.iter().find(|(key, v)| !s.suits("vr", key, v)) {
+                return Err(format!("vr.{key} cannot be {v}"));
+            }
+            for (key, v) in all {
                 s.set("vr", key, None, Some(v))?;
             }
             let off = |v: f32, over: &str, under: &str| if v.abs() < 0.3 { None } else { Some(format!("{:.1}\u{b0} too far {}", v.abs(), if v < 0.0 { over } else { under })) };
@@ -114,7 +119,8 @@ pub fn save(s: &Settings, old: &Set, new: &Set) -> Result<(), String> {
 /// Up to 0.30 the visor's height went by its width, and it stood as far away as the ordinary HUD. One set up then keeps
 /// its shape. What is on it no longer shrinks with the width, which made it hard to read.
 fn bring_over(s: &Settings) {
-    if !s.changed("vr", "visor") {
+    if !s.changed("vr", "visor") || ["visor_tall", "visor_far"].iter().any(|k| s.changed("vr", k)) {
+        // 0.31.0 had both already, and did not write down that it was there.
         return;
     }
     let wide = s.number("vr.visor_wide");
@@ -237,6 +243,11 @@ mod tests {
         bring_over(&s);
         let v = visor(&s);
         assert_eq!((v.wide, v.tall, v.far, v.size, v.up, v.curve), (70.0, 39.0, 1.5, 1.0, -7.0, 1.0));
+        // 0.31.0 left no word that it was there: what was set in it stays.
+        s.set("vr", "visor_tall", None, Some(80.into())).unwrap();
+        s.set("vr", "visor_far", None, None).unwrap();
+        bring_over(&s);
+        assert_eq!((visor(&s).tall, visor(&s).far), (80.0, 1.0));
         let _ = std::fs::remove_dir_all(&folder);
     }
 
@@ -252,6 +263,7 @@ mod tests {
         assert_eq!((gaze(&s).shift, gaze(&s).stretch), ([2.2, -1.4], [1.11, 0.91]));
         let (good, lines) = checked(&s, &Found::Good { shift: [0.1, 0.0], stretch: [1.0; 2], left: 0.2 }).unwrap();
         assert!(good && lines.len() == 2 && gaze(&s).shift == [0.1, 0.0]);
+        assert!(checked(&s, &Found::Good { shift: [3.0, 12.0], stretch: [1.0; 2], left: 0.2 }).is_err() && gaze(&s).shift == [0.1, 0.0]);
         assert!(!checked(&s, &Found::NoGaze).unwrap().0 && !checked(&s, &Found::Unsteady).unwrap().0 && gaze(&s).shift == [0.1, 0.0]);
         let _ = std::fs::remove_dir_all(dir);
     }

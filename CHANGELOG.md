@@ -1,6 +1,12 @@
 # Changelog
 
 ```
+NEW IN 0.32.1
+Eye tracking, after a code review
+- The ring where you look takes ten pictures a second at most, and the gaze ends when SteamVR closes.
+- An eye check that is off by more than 10 degrees is not kept: the headset's own calibration comes first then.
+- Coming from 0.31.0, the visor keeps the height and distance you set there.
+
 NEW IN 0.32.0
 Eye tracking, for headsets that tell SteamVR where you look (page VR, section "Eye tracking")
 - Look at a part of the visor for a moment and it grows, comes nearer to the middle and clears up; it goes back once
